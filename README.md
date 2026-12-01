@@ -1,0 +1,164 @@
+<div align="center">
+
+<img src="res/icon.png" width="96" alt="HellDeck icon">
+
+# HellDeck
+
+**A tiny native Start-menu mod for Windows 11.**
+Tap the Windows key and get your apps, an AirDrop-style iPhone card, whatever's playing, your Claude usage, a wallpaper picker, a clock and a calendar.
+
+One small `.exe`. No Electron, no Python, no runtime. It sleeps when it's not on screen.
+
+</div>
+
+---
+
+## What you get
+
+| Left | Center | Right |
+|---|---|---|
+| **iPhone**: send files to your phone and receive them, AirDrop-style (LocalSend, same Wi-Fi) | **Your apps**: a grid of the apps *you* pick, with crisp icons | **Claude usage**: today's Claude Code tokens + optional plan limits |
+| **Devices**: controller & headset battery, wired keyboard/mouse | **Search**: type to filter, Enter to launch, `+ text` adds a task | **Wallpapers**: browse a folder as a grid, click to apply, optional shuffle |
+| **Now playing**: *any* app that uses media keys (YouTube Music, a video in your browser, Spotify, HellTunes, VLC…) | **Clock + calendar** | **Today**: a tiny local task list |
+| **System**: CPU / GPU / RAM | | |
+
+## Why it's light
+
+HellDeck is written in Rust and talks to Windows directly:
+
+- **Event-driven, not polling.** A low-level keyboard hook and a window-cloak hook tell it when to open. While hidden, nothing is sampled, rendered or animated.
+- **Drops its memory on close.** Fonts, rendered panels, icons and thumbnails are freed every time it hides, then the working set is trimmed. Only the hooks and (if enabled) the small LocalSend listener stay alive.
+- **Uses Windows for the heavy lifting.** Icons and thumbnails come from the Windows shell cache, album art is decoded by WIC, downloads use the `curl.exe` and `tar.exe` that ship with Windows. No codecs or browser engines are bundled.
+- **Software-rendered in a few milliseconds** with tiny-skia and Windows' own Segoe fonts, behind real DWM acrylic.
+
+## Install
+
+**One line** (PowerShell):
+
+```powershell
+irm https://github.com/hellcathisonfire/helldeck/releases/latest/download/install.ps1 | iex
+```
+
+**Or manually:** download the zip from [Releases](https://github.com/hellcathisonfire/helldeck/releases), unzip it, and run `helldeck.exe --install`.
+
+Installing is per-user (no admin):
+
+- copies the exe to `%LOCALAPPDATA%\Programs\HellDeck`
+- starts it with Windows (registry `Run` key)
+- adds **Send to › iPhone (HellDeck)** to Explorer's right-click menu
+- asks once (UAC) to open port 53317 on *private* networks for LocalSend. You can say no; receiving from the phone then won't work until you allow it.
+
+**Uninstall:** `helldeck.exe --uninstall` (or `%LOCALAPPDATA%\Programs\HellDeck\helldeck.exe --uninstall`). Your Start menu goes straight back to normal.
+
+## Using it
+
+- **Win key (tap)**: open/close HellDeck. Win+E, Win+D and every other Win shortcut still work.
+- **Clicking the Start button** also opens HellDeck.
+- **Ctrl+Alt+Space** works too (configurable).
+- **Esc** or clicking anywhere else closes it.
+- **Type** to filter your apps, **Enter** launches the first match. If nothing matches, Enter searches Windows.
+- **`+ buy milk` then Enter** adds a task.
+- **Right-click an app tile** to open the settings and change it.
+
+Prefer the normal Start menu with HellDeck's side panels next to it? Set `"mode": "beside_start"`. Want it only on a hotkey? Use `"hotkey_only"`.
+
+## Settings
+
+Everything lives in **`%APPDATA%\HellDeck\config.json`**. The ⚙ button in HellDeck opens it, and changes apply the next time HellDeck opens. A full example is in [`config.example.json`](config.example.json).
+
+### Apps
+
+```json
+"apps": [
+  { "name": "Helium", "find": "Helium" },
+  { "name": "Explorer", "path": "explorer.exe" },
+  { "name": "HellTunes", "find": "HellTunes", "icon": "C:\\icons\\helltunes.png", "color": "#ff8a8f" }
+]
+```
+
+- `find`: HellDeck looks for a shortcut with that name in your taskbar pins, Start menu folders and desktop. Web apps installed from a browser (like a TikTok PWA) have shortcuts there too.
+- `path`: an `.exe`, `.lnk`, `.url`, a folder, or `shell:AppsFolder\<AppUserModelID>` for Store apps. Takes priority over `find`.
+- `icon`: optional custom icon (`.png`, `.ico`, `.exe`, `.lnk`). **Use a 256×256 PNG with transparency** for the sharpest result. Otherwise the shortcut's own icon is used, read from Windows at the size it's drawn.
+- `color`: tile tint (hex). Left out, a palette color is picked.
+- `args`: optional command-line arguments.
+
+A tile that says *not found* means no shortcut matched. Set `path` for it.
+
+### iPhone (AirDrop-style)
+
+Apple doesn't let Windows talk to an iPhone the way Android allows ADB, so HellDeck uses **[LocalSend](https://localsend.org)**, a free, open-source app (App Store) that speaks an open protocol over your Wi-Fi.
+
+1. Install **LocalSend** on the iPhone. Phone and PC must be on the same network.
+2. **PC → iPhone:** drop files on the iPhone card, click **Send files**, or right-click any file › **Send to › iPhone (HellDeck)**. Keep LocalSend open on the phone (iOS pauses it in the background) and accept there.
+3. **iPhone → PC:** in any app tap **Share › LocalSend ›** your PC's name. Files land in `iphone.receive_folder` (default `Pictures\iPhone`) and appear under *Recent from iPhone*.
+4. **Clipboard:** the **Clipboard** button sends your PC clipboard text to the phone. Text shared from the phone goes straight into the PC clipboard.
+
+Recommended once it works: set `"phone_alias"` to your phone's name in LocalSend and `"only_from_phone": true`, so nobody else on the network can send you files.
+
+Not possible on iPhone: screen mirroring and reading SMS/2FA codes. Battery level over the network is planned for a later version (it needs pairing over USB first).
+
+### Now playing
+
+Works with anything that shows up in Windows' media flyout (System Media Transport Controls). HellTunes already reports there through `souvlaki`.
+
+### Devices
+
+- **Controller**: read through XInput. If your controller's 2.4 GHz dongle doesn't report battery to Windows (many third-party ones don't), the tile shows *On* instead of a percentage.
+- **Headset**: Windows has no general battery API for USB-dongle headsets, so HellDeck runs a command you choose and reads the first percentage it prints. [HeadsetControl](https://github.com/Sapd/HeadsetControl) supports many Logitech, SteelSeries, HyperX, Corsair and Razer headsets:
+  ```json
+  "headset_command": "C:\\Tools\\headsetcontrol.exe -b"
+  ```
+  It runs every 30 seconds, only while HellDeck is open.
+- **Wired**: names listed in `"wired"` show as plain *Wired* tiles.
+
+### Claude usage
+
+- **Today's tokens** come from Claude Code's local logs (`%USERPROFILE%\.claude\projects`, or `CLAUDE_CONFIG_DIR`). Nothing is sent anywhere.
+- **Plan limits** (session and weekly %): there's no official public API for these, so HellDeck reads them from a small JSON file you can keep updated however you like (a script, a scheduled task, by hand):
+  ```json
+  {
+    "plan": "Max",
+    "session_percent": 41,
+    "session_resets": "resets in 2h 18m",
+    "weekly_percent": 63,
+    "weekly_resets": "resets Thu 14:00"
+  }
+  ```
+  Point `"claude": { "limits_file": "C:\\path\\to\\claude-limits.json" }` at it.
+
+### Wallpapers
+
+Click the folder button to pick your wallpaper folder. Click a thumbnail to apply it to every monitor. `fit` is one of `fill`, `fit`, `stretch`, `center`, `span`, `tile`. The *Shuffle* chip cycles off → 15 min → 30 min → 1 h → 3 h.
+
+### Look
+
+`theme.accent`, `theme.panel` (panel color), `theme.panel_alpha` (lower = more blur shows through), `theme.acrylic`, `theme.scale` (on top of Windows display scaling), `language` (`en` or `pt`), `clock_24h`.
+
+## Updates
+
+HellDeck checks GitHub Releases about once a day (one small request, nothing else is sent). When there's a new version, an **Update available** chip appears. Click it and HellDeck downloads the zip, **verifies its SHA-256**, swaps the exe and restarts itself. Set `"auto_install": true` to skip the click, or `"check": false` to turn checks off.
+
+## Building
+
+```powershell
+cargo build --release
+# target\release\helldeck.exe
+```
+
+Requires Rust 1.80+ with the MSVC toolchain. Pushing a tag like `v0.1.1` runs the release workflow, which builds, zips, checksums and publishes. The tag must match `version` in `Cargo.toml`.
+
+## Troubleshooting
+
+- **Logs:** `%APPDATA%\HellDeck\helldeck.log`
+- **Win key opens the normal Start menu:** another tool (StartAllBack, Start11, Open-Shell, PowerToys remaps) may be handling the key first. Use `beside_start` or `hotkey_only`, or turn the other tool's Win-key option off.
+- **iPhone shows Offline:** open LocalSend on the phone, check both devices are on the same Wi-Fi, and check the firewall rule *HellDeck LocalSend* exists (re-run `--install` to recreate it).
+
+## Credits
+
+Inspired by **[StartHub](https://github.com/Alexsander720/starthub)** by Alexsander720, a 3-panel Python dashboard around the Windows 11 Start menu. HellDeck is an independent rewrite in Rust with its own design, widgets and code. No StartHub code is used. Thanks for the idea!
+
+Also built on [tiny-skia](https://github.com/RazrFalcon/tiny-skia), [fontdue](https://github.com/mooman219/fontdue), [windows-rs](https://github.com/microsoft/windows-rs) and the [LocalSend protocol](https://github.com/localsend/protocol).
+
+## License
+
+MIT

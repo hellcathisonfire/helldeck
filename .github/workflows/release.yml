@@ -1,0 +1,40 @@
+name: Release
+
+# Push a tag like v0.1.0 to publish a release. The in-app updater reads these.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag matches Cargo.toml
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$ver" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} != Cargo.toml v$ver" }
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "helldeck-${{ github.ref_name }}-x86_64"
+          New-Item -ItemType Directory -Force dist/$name | Out-Null
+          Copy-Item target/release/helldeck.exe, README.md, LICENSE, config.example.json, scripts/install.ps1 dist/$name/
+          Compress-Archive -Path dist/$name/* -DestinationPath dist/$name.zip
+          $hash = (Get-FileHash dist/$name.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii -NoNewline dist/$name.zip.sha256
+          Copy-Item scripts/install.ps1 dist/install.ps1
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $name = "helldeck-${{ github.ref_name }}-x86_64"
+          gh release create "${{ github.ref_name }}" "dist/$name.zip" "dist/$name.zip.sha256" "dist/install.ps1" `
+            --title "HellDeck ${{ github.ref_name }}" --generate-notes

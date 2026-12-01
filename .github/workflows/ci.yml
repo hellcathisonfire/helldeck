@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+      - name: Build (release)
+        run: cargo build --release --locked
+      - name: Size check
+        shell: pwsh
+        run: |
+          $f = Get-Item target/release/helldeck.exe
+          "helldeck.exe: {0:N0} KB" -f ($f.Length / 1KB)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helldeck-dev
+          path: target/release/helldeck.exe

@@ -1,0 +1,57 @@
+{
+  "trigger": {
+    "mode": "replace_start",
+    "hotkey": "Ctrl+Alt+Space"
+  },
+  "theme": {
+    "accent": "#4f9cff",
+    "panel": "#12161f",
+    "panel_alpha": 0.78,
+    "acrylic": true,
+    "scale": 1.0,
+    "fade_ms": 110
+  },
+  "language": "en",
+  "clock_24h": true,
+  "apps": [
+    { "name": "Helium", "find": "Helium" },
+    { "name": "Explorer", "path": "explorer.exe" },
+    { "name": "Hell's Temptation", "find": "Hell's Temptation" },
+    { "name": "Sunbird", "find": "Sunbird" },
+    { "name": "TikTok", "find": "TikTok" },
+    { "name": "LiteChat", "find": "LiteChat" },
+    { "name": "HellTunes", "find": "HellTunes", "icon": "C:\\Users\\you\\Pictures\\icons\\helltunes.png", "color": "#ff8a8f" },
+    { "name": "Claude", "find": "Claude" }
+  ],
+  "wallpapers": {
+    "folder": "%USERPROFILE%\\Pictures\\Wallpapers",
+    "fit": "fill",
+    "shuffle_minutes": 0
+  },
+  "devices": {
+    "controller": true,
+    "controller_name": "GameSir T4n Lite",
+    "headset": true,
+    "headset_name": "Headset",
+    "headset_command": "",
+    "wired": ["Keyboard", "Mouse"]
+  },
+  "claude": {
+    "enabled": true,
+    "claude_code_logs": true,
+    "limits_file": ""
+  },
+  "iphone": {
+    "enabled": true,
+    "pc_name": "HELLCATH-PC",
+    "phone_alias": "",
+    "receive_folder": "%USERPROFILE%\\Pictures\\iPhone",
+    "only_from_phone": false,
+    "text_to_clipboard": true
+  },
+  "updates": {
+    "check": true,
+    "auto_install": false,
+    "repo": "hellcathisonfire/helldeck"
+  }
+}
