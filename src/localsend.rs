@@ -291,6 +291,10 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
     (1..1000).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).unwrap_or(p)
 }
 
+fn shown_name(cfg: &Cfg) -> String {
+    if cfg.display_name.trim().is_empty() { "iPhone".into() } else { cfg.display_name.clone() }
+}
+
 fn set_event(text: String) {
     if let Some(c) = CTX.get() {
         let mut l = c.live.lock().unwrap();
@@ -358,9 +362,9 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                 let text = texts.join("\n");
                 if cfg.text_to_clipboard {
                     crate::clipboard::set_text(&text);
-                    set_event(format!("Text from {sender} copied to clipboard"));
+                    set_event(format!("Text from {} copied to clipboard", shown_name(&cfg)));
                 } else {
-                    set_event(format!("Text from {sender}: {}", text.chars().take(60).collect::<String>()));
+                    set_event(format!("Text: {}", text.chars().take(60).collect::<String>()));
                 }
                 return respond(&mut out, 204, "");
             }
@@ -373,7 +377,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                 map.insert(id.clone(), (tok, f["fileName"].as_str().unwrap_or("file").to_string()));
             }
             c.sessions.lock().unwrap().insert(session_id.clone(), Session { sender: sender.clone(), files: map });
-            set_event(format!("Receiving {} file(s) from {sender}…", files.len()));
+            set_event(format!("Receiving {} file(s) from {}…", files.len(), shown_name(&cfg)));
             respond(&mut out, 200, &json!({ "sessionId": session_id, "files": tokens }).to_string())
         }
         ("POST", "/api/localsend/v2/upload") => {
@@ -386,7 +390,7 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                     sess.files.get(&fid).filter(|(t, _)| *t == tok).map(|(_, n)| (n.clone(), sess.sender.clone()))
                 })
             };
-            let Some((name, sender)) = entry else { return respond(&mut out, 403, "{}") };
+            let Some((name, _sender)) = entry else { return respond(&mut out, 403, "{}") };
             let dir = PathBuf::from(util::expand(&c.cfg.lock().unwrap().receive_folder));
             let _ = std::fs::create_dir_all(&dir);
             let dest = unique_path(&dir, &safe_name(&name));
@@ -397,9 +401,9 @@ fn handle(stream: TcpStream) -> std::io::Result<()> {
                 sess.files.remove(&fid);
             }
             set_event(format!(
-                "Received {} ({} KB) from {sender}",
+                "Received {} · {}",
                 dest.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
-                n / 1024
+                crate::clepsidra::fmt_bytes(n)
             ));
             respond(&mut out, 200, "{}")
         }
@@ -465,6 +469,7 @@ pub enum Payload {
 /// Blocking send (call from a worker thread). Returns a status line for the UI.
 pub fn send(peer: &Peer, payload: Payload) -> String {
     let Some(c) = CTX.get() else { return "LocalSend not running".into() };
+    let name = shown_name(&c.cfg.lock().unwrap());
     let base = format!("{}://{}:{}/api/localsend/v2", peer.protocol, peer.ip, peer.port);
     let mut files = serde_json::Map::new();
     let mut paths: HashMap<String, PathBuf> = HashMap::new();
@@ -516,11 +521,11 @@ pub fn send(peer: &Peer, payload: Payload) -> String {
         return "curl.exe not found".into();
     };
     match code {
-        204 => return format!("Sent to {}", peer.alias),
+        204 => return format!("Sent to {name}"),
         200 => {}
-        403 => return format!("{} declined", peer.alias),
-        0 => return format!("Couldn't reach {} — is LocalSend open?", peer.alias),
-        _ => return format!("{} answered {code}", peer.alias),
+        403 => return format!("{name} declined"),
+        0 => return format!("Couldn't reach {name} — is LocalSend open?"),
+        _ => return format!("{name} answered {code}"),
     }
     let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
     let sid = v["sessionId"].as_str().unwrap_or("").to_string();
@@ -545,5 +550,5 @@ pub fn send(peer: &Peer, payload: Payload) -> String {
             sent += 1;
         }
     }
-    format!("Sent {sent}/{} to {}", paths.len(), peer.alias)
+    format!("Sent {sent}/{} to {name}", paths.len())
 }

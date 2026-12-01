@@ -19,7 +19,24 @@ pub struct Config {
     pub devices: Devices,
     pub claude: Claude,
     pub iphone: Iphone,
+    pub clepsidra: Clepsidra,
     pub updates: Updates,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Clepsidra {
+    /// Show Clepsidra's downloads (github.com/hellcathisonfire/Clepsidra).
+    pub enabled: bool,
+    /// Where Clepsidra.exe is, to open it from the card when it isn't running.
+    /// Empty = look for a "Clepsidra" shortcut like the pinned apps do.
+    pub path: String,
+}
+
+impl Default for Clepsidra {
+    fn default() -> Self {
+        Self { enabled: true, path: String::new() }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -41,7 +58,9 @@ pub struct Theme {
     pub acrylic: bool,
     /// Extra UI scale on top of Windows display scaling.
     pub scale: f32,
-    pub fade_ms: u32,
+    /// "rise" (grows out of the Start button), "fade" or "none".
+    pub animation: String,
+    pub animation_ms: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -96,6 +115,8 @@ pub struct Claude {
 #[serde(default)]
 pub struct Iphone {
     pub enabled: bool,
+    /// Name shown on the card, whatever the phone calls itself in LocalSend.
+    pub display_name: String,
     /// Name this PC shows up as in LocalSend on the iPhone.
     pub pc_name: String,
     /// Only talk to this LocalSend device (your iPhone's name in LocalSend). Empty = first phone found.
@@ -128,7 +149,8 @@ impl Default for Theme {
             panel_alpha: 0.78,
             acrylic: true,
             scale: 1.0,
-            fade_ms: 110,
+            animation: "rise".into(),
+            animation_ms: 260,
         }
     }
 }
@@ -162,6 +184,7 @@ impl Default for Iphone {
     fn default() -> Self {
         Self {
             enabled: true,
+            display_name: "iPhone 14".into(),
             pc_name: util::env("COMPUTERNAME").unwrap_or_else(|| "HellDeck PC".into()),
             phone_alias: String::new(),
             receive_folder: util::home().join("Pictures\\iPhone").to_string_lossy().into(),
@@ -205,6 +228,7 @@ impl Default for Config {
             devices: Devices::default(),
             claude: Claude::default(),
             iphone: Iphone::default(),
+            clepsidra: Clepsidra::default(),
             updates: Updates::default(),
         }
     }
@@ -259,6 +283,7 @@ pub struct State {
     pub current_wallpaper: String,
     pub last_update_check: i64,
     pub localsend_fingerprint: String,
+    pub clepsidra_id: String,
 }
 
 impl State {

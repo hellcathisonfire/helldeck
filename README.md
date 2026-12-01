@@ -19,7 +19,7 @@ One small `.exe`. No Electron, no Python, no runtime. It sleeps when it's not on
 |---|---|---|
 | **iPhone**: send files to your phone and receive them, AirDrop-style (LocalSend, same Wi-Fi) | **Your apps**: a grid of the apps *you* pick, with crisp icons | **Claude usage**: today's Claude Code tokens + optional plan limits |
 | **Devices**: controller & headset battery, wired keyboard/mouse | **Search**: type to filter, Enter to launch, `+ text` adds a task | **Wallpapers**: browse a folder as a grid, click to apply, optional shuffle |
-| **Now playing**: *any* app that uses media keys (YouTube Music, a video in your browser, Spotify, HellTunes, VLC…) | **Clock + calendar** | **Today**: a tiny local task list |
+| **Now playing**: *any* app that uses media keys (YouTube Music, a video in your browser, Spotify, HellTunes, VLC…) | **Clock + calendar** | **Downloads**: what [Clepsidra](https://github.com/hellcathisonfire/Clepsidra) is downloading, with size, speed, % and time left · **Today**: a tiny task list |
 | **System**: CPU / GPU / RAM | | |
 
 ## Why it's light
@@ -53,7 +53,8 @@ Installing is per-user (no admin):
 ## Using it
 
 - **Win key (tap)**: open/close HellDeck. Win+E, Win+D and every other Win shortcut still work.
-- **Clicking the Start button** also opens HellDeck.
+- **Clicking the Start button** opens HellDeck too. The click is caught before it reaches the taskbar, so the old menu never shows.
+- It **rises out of the Start button** and sinks back into it when it closes (`theme.animation`: `rise`, `fade` or `none`; `theme.animation_ms` for the speed).
 - **Ctrl+Alt+Space** works too (configurable).
 - **Esc** or clicking anywhere else closes it.
 - **Type** to filter your apps, **Enter** launches the first match. If nothing matches, Enter searches Windows.
@@ -93,6 +94,8 @@ Apple doesn't let Windows talk to an iPhone the way Android allows ADB, so HellD
 3. **iPhone → PC:** in any app tap **Share › LocalSend ›** your PC's name. Files land in `iphone.receive_folder` (default `Pictures\iPhone`) and appear under *Recent from iPhone*.
 4. **Clipboard:** the **Clipboard** button sends your PC clipboard text to the phone. Text shared from the phone goes straight into the PC clipboard.
 
+The card always shows `display_name` (default **iPhone 14**), whatever the phone calls itself in LocalSend.
+
 Recommended once it works: set `"phone_alias"` to your phone's name in LocalSend and `"only_from_phone": true`, so nobody else on the network can send you files.
 
 Not possible on iPhone: screen mirroring and reading SMS/2FA codes. Battery level over the network is planned for a later version (it needs pairing over USB first).
@@ -126,13 +129,21 @@ Works with anything that shows up in Windows' media flyout (System Media Transpo
   ```
   Point `"claude": { "limits_file": "C:\\path\\to\\claude-limits.json" }` at it.
 
+### Clepsidra downloads
+
+The bottom-right card has two tabs, **Downloads** and **Today**. It switches to Downloads by itself while something is downloading. Each row shows the name, a progress bar, the percentage, downloaded / total size, speed and time left. Torbox jobs get a small **TB** tag. Click a row to bring Clepsidra up.
+
+The first time, Clepsidra shows a notification asking **"Show your downloads in HellDeck?"**. Click Allow once. HellDeck only reads the list; it can't add, pause or delete anything. This needs a Clepsidra build with the `/v1/transfers` bridge endpoint (Clepsidra PR #1). Older versions show *Update Clepsidra* on the card.
+
+`"clepsidra": { "enabled": true, "path": "" }`. Set `path` to `Clepsidra.exe` if you want the card to open Clepsidra when it isn't running and HellDeck can't find a shortcut for it.
+
 ### Wallpapers
 
 Click the folder button to pick your wallpaper folder. Click a thumbnail to apply it to every monitor. `fit` is one of `fill`, `fit`, `stretch`, `center`, `span`, `tile`. The *Shuffle* chip cycles off → 15 min → 30 min → 1 h → 3 h.
 
 ### Look
 
-`theme.accent`, `theme.panel` (panel color), `theme.panel_alpha` (lower = more blur shows through), `theme.acrylic`, `theme.scale` (on top of Windows display scaling), `language` (`en` or `pt`), `clock_24h`.
+`theme.accent`, `theme.panel` (panel color), `theme.panel_alpha` (lower = more blur shows through), `theme.acrylic`, `theme.scale` (on top of Windows display scaling), `theme.animation` / `theme.animation_ms`, `language` (`en` or `pt`), `clock_24h`.
 
 ## Updates
 

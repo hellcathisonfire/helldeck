@@ -198,8 +198,9 @@ impl Panel {
         }
     }
 
-    /// Change only the overall opacity (used by the fade-in).
-    pub fn set_alpha(&mut self, a: u8) {
+    /// Move the window and change its overall opacity without repainting (animation frames).
+    /// `self.x/self.y` stay the resting position.
+    pub fn frame(&mut self, x: i32, y: i32, a: u8) {
         self.alpha = a;
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
@@ -207,8 +208,9 @@ impl Panel {
             SourceConstantAlpha: a,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
+        let pt = POINT { x, y };
         unsafe {
-            let _ = UpdateLayeredWindow(self.hwnd, None, None, None, None, None, COLORREF(0), Some(&blend), ULW_ALPHA);
+            let _ = UpdateLayeredWindow(self.hwnd, None, Some(&pt), None, None, None, COLORREF(0), Some(&blend), ULW_ALPHA);
         }
     }
 

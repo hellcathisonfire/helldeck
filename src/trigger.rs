@@ -2,12 +2,17 @@
 //! answers instantly (Windows drops slow hooks). Everything here is event-driven: no polling.
 //!
 //! * replace_start: a lone Win-key tap is swallowed (a no-op key is injected so Start stays shut)
-//!   and HellDeck opens. Win+<key> shortcuts keep working. Clicking Start closes it and opens HellDeck.
+//!   and HellDeck opens. Win+<key> shortcuts keep working. Clicks on the taskbar's Start button are
+//!   swallowed by a mouse hook (the button is located once via UI Automation), so the old menu never
+//!   opens. If Start still opens some other way, it's closed and HellDeck opens instead.
 //! * beside_start: Start opens normally; we're told when it shows/hides (cloak events).
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU8, Ordering};
 
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows::core::{w, BSTR, VARIANT};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_AutomationIdPropertyId};
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -23,6 +28,87 @@ static MODE: AtomicU8 = AtomicU8::new(MODE_REPLACE);
 static WIN_DOWN: AtomicBool = AtomicBool::new(false);
 static OTHER: AtomicBool = AtomicBool::new(false);
 static START_HWND: AtomicIsize = AtomicIsize::new(0);
+static SWALLOW_UP: AtomicBool = AtomicBool::new(false);
+// Screen rectangle of the taskbar's Start button (physical px). right == 0 means unknown.
+static SB_L: AtomicI32 = AtomicI32::new(0);
+static SB_T: AtomicI32 = AtomicI32::new(0);
+static SB_R: AtomicI32 = AtomicI32::new(0);
+static SB_B: AtomicI32 = AtomicI32::new(0);
+
+/// Last known Start button rectangle, if found.
+pub fn start_button() -> Option<RECT> {
+    let r = RECT {
+        left: SB_L.load(Ordering::Relaxed),
+        top: SB_T.load(Ordering::Relaxed),
+        right: SB_R.load(Ordering::Relaxed),
+        bottom: SB_B.load(Ordering::Relaxed),
+    };
+    (r.right > r.left && r.bottom > r.top).then_some(r)
+}
+
+/// Ask the taskbar (via UI Automation) where its Start button is. ~tens of ms; call off the UI path.
+pub fn locate_start_button() -> bool {
+    unsafe {
+        let found = (|| -> Option<RECT> {
+            let tray = FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.0.is_null())?;
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let root = uia.ElementFromHandle(tray).ok()?;
+            let cond = uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(BSTR::from("StartButton"))).ok()?;
+            let el = root.FindFirst(TreeScope_Descendants, &cond).ok()?;
+            let r = el.CurrentBoundingRectangle().ok()?;
+            (r.right > r.left && r.bottom > r.top).then_some(r)
+        })();
+        match found {
+            Some(r) => {
+                SB_L.store(r.left, Ordering::Relaxed);
+                SB_T.store(r.top, Ordering::Relaxed);
+                SB_R.store(r.right, Ordering::Relaxed);
+                SB_B.store(r.bottom, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Refresh the Start button position on a short-lived thread (with retries while Explorer starts).
+pub fn locate_start_button_async() {
+    std::thread::spawn(|| unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        for _ in 0..20 {
+            if locate_start_button() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+    });
+}
+
+fn in_start_button(pt: POINT) -> bool {
+    start_button().map(|r| pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom).unwrap_or(false)
+}
+
+/// Swallow clicks on the real Start button so the old menu never opens; open HellDeck instead.
+unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && MODE.load(Ordering::Relaxed) == MODE_REPLACE {
+        let m = &*(l.0 as *const MSLLHOOKSTRUCT);
+        let injected = (m.flags & LLMHF_INJECTED) != 0;
+        if !injected {
+            match w.0 as u32 {
+                WM_LBUTTONDOWN if in_start_button(m.pt) => {
+                    SWALLOW_UP.store(true, Ordering::Relaxed);
+                    return LRESULT(1);
+                }
+                WM_LBUTTONUP if SWALLOW_UP.swap(false, Ordering::Relaxed) => {
+                    live::post(WM_HD_TOGGLE, 0);
+                    return LRESULT(1);
+                }
+                _ => {}
+            }
+        }
+    }
+    CallNextHookEx(None, code, w, l)
+}
 
 pub fn mode_from(s: &str) -> u8 {
     match s {
@@ -145,6 +231,9 @@ pub fn spawn() {
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0);
         if hook.is_err() {
             crate::logf!("keyboard hook failed: {:?}", hook.err());
+        }
+        if let Err(e) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) {
+            crate::logf!("mouse hook failed: {e}");
         }
         let _ev = SetWinEventHook(
             EVENT_OBJECT_CLOAKED,

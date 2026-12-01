@@ -9,7 +9,8 @@
     "panel_alpha": 0.78,
     "acrylic": true,
     "scale": 1.0,
-    "fade_ms": 110
+    "animation": "rise",
+    "animation_ms": 260
   },
   "language": "en",
   "clock_24h": true,
@@ -43,11 +44,16 @@
   },
   "iphone": {
     "enabled": true,
+    "display_name": "iPhone 14",
     "pc_name": "HELLCATH-PC",
     "phone_alias": "",
     "receive_folder": "%USERPROFILE%\\Pictures\\iPhone",
     "only_from_phone": false,
     "text_to_clipboard": true
+  },
+  "clepsidra": {
+    "enabled": true,
+    "path": ""
   },
   "updates": {
     "check": true,

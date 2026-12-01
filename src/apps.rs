@@ -114,6 +114,15 @@ pub fn resolve(entries: &[AppEntry]) -> Vec<App> {
         .collect()
 }
 
+/// Shortcut path for an app name (same search as `find`).
+pub fn find_by_name(name: &str) -> Option<String> {
+    let mut files = Vec::new();
+    for d in search_dirs() {
+        walk(&d, 3, &mut files);
+    }
+    find_shortcut(name, &files).map(|p| p.to_string_lossy().into())
+}
+
 pub fn launch(app: &App) -> bool {
     let Some(t) = &app.target else { return false };
     shell_open(t, app.args.as_deref())

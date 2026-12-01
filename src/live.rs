@@ -41,6 +41,7 @@ pub struct Live {
     pub phone_event: String,
     pub phone_busy: bool,
     pub recent_photos: Vec<PathBuf>,
+    pub downloads: crate::clepsidra::Downloads,
     pub update: Option<UpdateInfo>,
     pub update_status: String,
 }

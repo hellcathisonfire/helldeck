@@ -4,6 +4,7 @@
 mod app;
 mod apps;
 mod claude;
+mod clepsidra;
 mod clipboard;
 mod config;
 mod devices;

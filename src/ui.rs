@@ -63,6 +63,9 @@ pub enum Action {
     Update,
     CalPrev,
     CalNext,
+    TabDownloads,
+    TabToday,
+    OpenClepsidra,
 }
 
 #[derive(Clone, Debug)]
@@ -80,11 +83,19 @@ impl Hit {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Downloads,
+    Today,
+}
+
 #[derive(Default)]
 pub struct View {
     pub wall_page: usize,
     pub cal_offset: i32,
     pub search: String,
+    /// None = pick automatically (Downloads while something is downloading).
+    pub tab: Option<Tab>,
 }
 
 pub struct Ctx<'a> {
@@ -176,7 +187,7 @@ fn phone_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
     c.icon(49.0, y + 66.0, ic::PHONE, 16.0, if phone.is_some() { GREEN } else { DIM });
 
     let cx = 84.0;
-    let name = phone.as_ref().map(|p| p.alias.clone()).unwrap_or_else(|| "iPhone".into());
+    let name = if ctx.cfg.iphone.display_name.trim().is_empty() { "iPhone".to_string() } else { ctx.cfg.iphone.display_name.clone() };
     c.text_fit(cx, y + 12.0, &name, 17.0, Face::Semibold, TEXT, 200.0);
     if phone.is_some() {
         pill_right(c, x + w - 12.0, y + 13.0, "Ready", GREEN);
@@ -509,8 +520,156 @@ pub fn draw_right(c: &mut Canvas, ctx: &Ctx) -> Vec<Hit> {
         y = claude_card(c, ctx, y) + 12.0;
     }
     y = wallpaper_card(c, &mut o, ctx, y) + 12.0;
-    tasks_card(c, &mut o, ctx, y);
+    bottom_card(c, &mut o, ctx, y);
     o.hits
+}
+
+/// Which tab the bottom-right card shows.
+pub fn current_tab(ctx: &Ctx) -> Tab {
+    if !ctx.cfg.clepsidra.enabled {
+        return Tab::Today;
+    }
+    if let Some(t) = ctx.view.tab {
+        return t;
+    }
+    let d = &ctx.live.downloads;
+    let active = d.items.iter().any(|t| matches!(t.state.as_str(), "dl" | "ext" | "wait"));
+    if active || ctx.state.tasks.is_empty() {
+        Tab::Downloads
+    } else {
+        Tab::Today
+    }
+}
+
+fn bottom_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) {
+    let (x, w) = (14.0, RIGHT_W - 28.0);
+    let h = PANEL_H - 14.0 - y;
+    if h < 80.0 {
+        return;
+    }
+    c.card(x, y, w, h, 12.0, CARD, BORDER);
+    let pt = ctx.cfg.language.starts_with("pt");
+    let tab = current_tab(ctx);
+    // tabs
+    let mut tx = x + 14.0;
+    let tabs: Vec<(Tab, &str, Action)> = if ctx.cfg.clepsidra.enabled {
+        vec![(Tab::Downloads, "Downloads", Action::TabDownloads), (Tab::Today, if pt { "Hoje" } else { "Today" }, Action::TabToday)]
+    } else {
+        vec![(Tab::Today, if pt { "Hoje" } else { "Today" }, Action::TabToday)]
+    };
+    for (t, label, a) in tabs {
+        let on = t == tab;
+        let tw = c.measure(label, 15.0, Face::Semibold);
+        let col = if on { TEXT } else if hovered(ctx, &a) { Color::rgb(196, 203, 214) } else { DIM };
+        c.text(tx, y + 12.0, label, 15.0, Face::Semibold, col);
+        if on {
+            c.rrect(tx, y + 35.0, tw, 2.0, 1.0, ctx.accent);
+        }
+        o.hit(tx - 4.0, y + 6.0, tw + 8.0, 34.0, a);
+        tx += tw + 18.0;
+    }
+    match tab {
+        Tab::Downloads => downloads_body(c, o, ctx, x, y, w, h),
+        Tab::Today => tasks_body(c, o, ctx, x, y, w, h),
+    }
+}
+
+fn state_color(state: &str, accent: Color) -> Color {
+    match state {
+        "dl" => accent,
+        "ext" => PURPLE,
+        "wait" => Color::rgb(250, 204, 92),
+        "err" => Color::rgb(255, 110, 110),
+        "done" | "seed" => GREEN,
+        _ => MUTED,
+    }
+}
+
+fn downloads_body(c: &mut Canvas, o: &mut Out, ctx: &Ctx, x: f32, y: f32, w: f32, h: f32) {
+    use crate::clepsidra::{fmt_bytes, fmt_eta, Link};
+    let d = &ctx.live.downloads;
+    let pt = ctx.cfg.language.starts_with("pt");
+    if d.link == Link::Ok && d.down > 0 {
+        let sp = format!("{}/s", fmt_bytes(d.down));
+        let sw = c.measure(&sp, 12.0, Face::Semibold);
+        c.text(x + w - 14.0 - sw, y + 15.0, &sp, 12.0, Face::Semibold, ctx.accent.lighten(0.2));
+        c.icon(x + w - 14.0 - sw - 11.0, y + 23.0, ic::DOWNLOAD, 11.0, ctx.accent.lighten(0.2));
+    }
+    let empty = |c: &mut Canvas, title: &str, sub: &str| {
+        c.icon(x + 30.0, y + 78.0, ic::DOWNLOAD, 20.0, DIM);
+        c.text(x + 52.0, y + 62.0, title, 13.0, Face::Semibold, MUTED);
+        c.text_fit(x + 52.0, y + 82.0, sub, 11.0, Face::Regular, DIM, w - 66.0);
+    };
+    match d.link {
+        Link::Unknown => return,
+        Link::NotRunning => {
+            empty(c, if pt { "A Clepsidra não está aberta" } else { "Clepsidra isn't running" }, if pt { "Os downloads aparecem aqui enquanto ela estiver aberta" } else { "Downloads show up here while it's open" });
+            o.hit(x, y + 44.0, w, h - 44.0, Action::OpenClepsidra);
+            return;
+        }
+        Link::NeedsApproval => {
+            empty(c, if pt { "Permita o HellDeck na Clepsidra" } else { "Allow HellDeck in Clepsidra" }, if pt { "Clique em Permitir na notificação da Clepsidra" } else { "Click Allow on Clepsidra's notification" });
+            return;
+        }
+        Link::NeedsUpdate => {
+            empty(c, if pt { "Atualize a Clepsidra" } else { "Update Clepsidra" }, if pt { "Esta versão ainda não mostra downloads aqui" } else { "This version can't share its downloads yet" });
+            return;
+        }
+        Link::Ok => {}
+    }
+    if d.items.is_empty() {
+        empty(c, if pt { "Nada baixando" } else { "Nothing downloading" }, if pt { "Tudo em dia" } else { "All caught up" });
+        o.hit(x, y + 44.0, w, h - 44.0, Action::OpenClepsidra);
+        return;
+    }
+    let row_h = 52.0;
+    let mut ry = y + 46.0;
+    let max = ((h - 50.0) / row_h).floor().max(1.0) as usize;
+    let shown = d.items.len().min(max);
+    for t in d.items.iter().take(shown) {
+        let col = state_color(&t.state, ctx.accent);
+        let a = Action::OpenClepsidra;
+        if hovered(ctx, &a) {
+            c.rrect(x + 6.0, ry - 4.0, w - 12.0, row_h - 2.0, 8.0, Color(255, 255, 255, 8));
+        }
+        let pct = t.label.clone().unwrap_or_else(|| match t.state.as_str() {
+            "done" | "seed" => "Done".into(),
+            _ => format!("{:.0}%", (t.progress * 100.0).clamp(0.0, 100.0)),
+        });
+        let pw = c.measure(&pct, 13.0, Face::Semibold);
+        c.text(x + w - 14.0 - pw, ry, &pct, 13.0, Face::Semibold, col);
+        if t.torbox {
+            let tw = c.measure("TB", 9.5, Face::Semibold) + 10.0;
+            let bx = x + w - 14.0 - pw - 8.0 - tw;
+            c.card(bx, ry + 2.0, tw, 15.0, 4.0, Color::rgb(250, 204, 92).a(0.12), Color::rgb(250, 204, 92).a(0.35));
+            c.text(bx + 5.0, ry + 3.0, "TB", 9.5, Face::Semibold, Color::rgb(250, 204, 92));
+            c.text_fit(x + 14.0, ry, &t.name, 13.0, Face::Semibold, TEXT, w - 28.0 - pw - tw - 18.0);
+        } else {
+            c.text_fit(x + 14.0, ry, &t.name, 13.0, Face::Semibold, TEXT, w - 28.0 - pw - 10.0);
+        }
+        c.bar(x + 14.0, ry + 22.0, w - 28.0, 4.0, t.progress, col, TRACK);
+        let meta = match t.state.as_str() {
+            "dl" | "ext" => {
+                let mut m = if t.size > 0 { format!("{} / {}", fmt_bytes(t.downloaded.min(t.size)), fmt_bytes(t.size)) } else { fmt_bytes(t.downloaded) };
+                if t.down > 0 {
+                    m.push_str(&format!("  ·  {}/s", fmt_bytes(t.down)));
+                }
+                if let Some(e) = t.eta {
+                    m.push_str(&format!("  ·  {} {}", fmt_eta(e), if pt { "restantes" } else { "left" }));
+                }
+                if t.state == "ext" { t.status.clone() } else { m }
+            }
+            "done" | "seed" => format!("{}  ·  {}", fmt_bytes(t.size), t.status),
+            _ => t.status.clone(),
+        };
+        c.text_fit(x + 14.0, ry + 31.0, &meta, 11.0, Face::Regular, MUTED, w - 28.0);
+        o.hit(x + 6.0, ry - 4.0, w - 12.0, row_h - 2.0, a);
+        ry += row_h;
+    }
+    if d.items.len() > shown {
+        let more = format!("+{} {}", d.items.len() - shown, if pt { "na Clepsidra" } else { "more in Clepsidra" });
+        c.text(x + 14.0, y + h - 18.0, &more, 11.0, Face::Regular, DIM);
+    }
 }
 
 fn claude_card(c: &mut Canvas, ctx: &Ctx, y: f32) -> f32 {
@@ -627,15 +786,8 @@ fn wallpaper_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
     y + h
 }
 
-fn tasks_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) {
-    let (x, w) = (14.0, RIGHT_W - 28.0);
-    let h = PANEL_H - 14.0 - y;
-    if h < 80.0 {
-        return;
-    }
-    c.card(x, y, w, h, 12.0, CARD, BORDER);
+fn tasks_body(c: &mut Canvas, o: &mut Out, ctx: &Ctx, x: f32, y: f32, w: f32, h: f32) {
     let pt = ctx.cfg.language.starts_with("pt");
-    c.text(x + 14.0, y + 12.0, if pt { "Hoje" } else { "Today" }, 15.0, Face::Semibold, Color::rgb(255, 138, 106));
     let a = Action::AddTask;
     let bx = x + w - 14.0 - 28.0;
     c.circle(bx + 14.0, y + 22.0, 14.0, if hovered(ctx, &a) { Color::rgb(240, 100, 90) } else { Color::rgb(229, 83, 75) });
