@@ -17,7 +17,10 @@ Write-Host "Downloading $($zip.name)..."
 Invoke-WebRequest $zip.browser_download_url -OutFile $zipPath -UseBasicParsing
 
 if ($sha) {
-    $expected = ((Invoke-WebRequest $sha.browser_download_url -UseBasicParsing).Content -split '\s+')[0].ToLower()
+    # Save to a file and read it as text: Windows PowerShell 5.1 returns .sha256 downloads as raw bytes.
+    $shaPath = Join-Path $tmp $sha.name
+    Invoke-WebRequest $sha.browser_download_url -OutFile $shaPath -UseBasicParsing
+    $expected = ((Get-Content $shaPath -Raw).Trim() -split '\s+')[0].ToLower()
     $actual = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
     if ($expected -ne $actual) { throw "Checksum mismatch (expected $expected, got $actual)." }
     Write-Host 'Checksum OK.'
