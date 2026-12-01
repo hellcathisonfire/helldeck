@@ -300,7 +300,8 @@ fn set_event(text: String) {
         let mut l = c.live.lock().unwrap();
         l.phone_event = text;
         if let Ok(cfg) = c.cfg.lock() {
-            l.recent_photos = util::newest_images(Path::new(&util::expand(&cfg.receive_folder)), 4);
+            let after = l.recent_cleared_at;
+            l.recent_photos = util::newest_images_after(Path::new(&util::expand(&cfg.receive_folder)), 4, after);
         }
     }
     live::redraw();

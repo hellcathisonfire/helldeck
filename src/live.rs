@@ -20,6 +20,7 @@ pub const WM_HD_REDRAW: u32 = WM_APP + 2;
 pub const WM_HD_START_OPENED: u32 = WM_APP + 3;
 pub const WM_HD_START_CLOSED: u32 = WM_APP + 4;
 pub const WM_HD_HIDE: u32 = WM_APP + 5;
+pub const WM_HD_HELLIGHT: u32 = WM_APP + 6;
 
 #[derive(Clone, Debug, Default)]
 pub struct UpdateInfo {
@@ -41,7 +42,12 @@ pub struct Live {
     pub phone_event: String,
     pub phone_busy: bool,
     pub recent_photos: Vec<PathBuf>,
+    pub recent_cleared_at: i64,
     pub downloads: crate::clepsidra::Downloads,
+    pub procs: Vec<crate::procs::Proc>,
+    pub hl_apps: Vec<crate::hellight::AppEntry>,
+    pub hl_files: Vec<crate::hellight::Item>,
+    pub hl_files_for: String,
     pub update: Option<UpdateInfo>,
     pub update_status: String,
 }

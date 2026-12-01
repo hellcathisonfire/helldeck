@@ -29,6 +29,12 @@ static WIN_DOWN: AtomicBool = AtomicBool::new(false);
 static OTHER: AtomicBool = AtomicBool::new(false);
 static START_HWND: AtomicIsize = AtomicIsize::new(0);
 static SWALLOW_UP: AtomicBool = AtomicBool::new(false);
+static SWALLOW_SPACE_UP: AtomicBool = AtomicBool::new(false);
+static HELLIGHT: AtomicBool = AtomicBool::new(true);
+
+pub fn set_hellight(on: bool) {
+    HELLIGHT.store(on, Ordering::SeqCst);
+}
 // Screen rectangle of the taskbar's Start button (physical px). right == 0 means unknown.
 static SB_L: AtomicI32 = AtomicI32::new(0);
 static SB_T: AtomicI32 = AtomicI32::new(0);
@@ -149,6 +155,27 @@ fn send_keys(keys: &[(u16, bool)]) {
 }
 
 unsafe extern "system" fn keyboard_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // Win+Space opens Hellight (instead of switching keyboard layout), in every mode.
+    if code == HC_ACTION as i32 && HELLIGHT.load(Ordering::Relaxed) {
+        let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+        if (k.flags.0 & LLKHF_INJECTED.0) == 0 && k.vkCode == VK_SPACE.0 as u32 {
+            let msg = w.0 as u32;
+            let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            let win_held = (GetAsyncKeyState(VK_LWIN.0 as i32) as u16 & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN.0 as i32) as u16 & 0x8000) != 0;
+            if down && win_held {
+                OTHER.store(true, Ordering::Relaxed); // so releasing Win doesn't also open the hub
+                if !SWALLOW_SPACE_UP.swap(true, Ordering::Relaxed) {
+                    // input from our own process lets the Hellight window take keyboard focus
+                    send_keys(&[(0xE8, false), (0xE8, true)]);
+                    live::post(crate::live::WM_HD_HELLIGHT, 0);
+                }
+                return LRESULT(1);
+            }
+            if !down && SWALLOW_SPACE_UP.swap(false, Ordering::Relaxed) {
+                return LRESULT(1);
+            }
+        }
+    }
     if code == HC_ACTION as i32 && MODE.load(Ordering::Relaxed) == MODE_REPLACE {
         let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
         let injected = (k.flags.0 & LLKHF_INJECTED.0) != 0;

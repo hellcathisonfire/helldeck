@@ -67,6 +67,27 @@ pub enum Action {
     TabToday,
     OpenClepsidra,
     PhoneWallpaper,
+    ClearRecent,
+    Kill(u32),
+    OpenTaskManager,
+    SettingsBack,
+    SetDevice(&'static str),
+    EditName,
+    RemovePhoneWallpaper,
+    AppUp(usize),
+    AppDown(usize),
+    AppRemove(usize),
+    AppAdd,
+    AppIcon(usize),
+    OpenConfigFile,
+    Hl(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Page {
+    #[default]
+    Home,
+    Settings,
 }
 
 #[derive(Clone, Debug)]
@@ -97,6 +118,14 @@ pub struct View {
     pub search: String,
     /// None = pick automatically (Downloads while something is downloading).
     pub tab: Option<Tab>,
+    pub page: Page,
+    /// Text being typed into the settings "Name" field.
+    pub editing: Option<String>,
+    /// End-task button that was clicked once and waits for the confirming click.
+    pub kill_armed: Option<u32>,
+    pub kill_msg: String,
+    pub hl_query: String,
+    pub hl_sel: usize,
 }
 
 pub struct Ctx<'a> {
@@ -170,8 +199,58 @@ pub fn draw_left(c: &mut Canvas, ctx: &Ctx) -> Vec<Hit> {
     }
     y = devices_row(c, ctx, y) + 12.0;
     y = media_card(c, &mut o, ctx, y) + 12.0;
-    system_card(c, ctx, y);
+    y = system_card(c, ctx, y) + 12.0;
+    procs_card(c, &mut o, ctx, y);
     o.hits
+}
+
+fn procs_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) {
+    let (x, w) = (14.0, 372.0);
+    let h = PANEL_H - 14.0 - y;
+    if h < 70.0 {
+        return;
+    }
+    c.card(x, y, w, h, 12.0, CARD, BORDER);
+    let pt = ctx.cfg.language.starts_with("pt");
+    c.text(x + 12.0, y + 10.0, if pt { "Apps abertos" } else { "Running apps" }, 13.0, Face::Semibold, TEXT);
+    let a = Action::OpenTaskManager;
+    let label = if ctx.view.kill_msg.is_empty() { (if pt { "Gerenciador de Tarefas" } else { "Task Manager" }).to_string() } else { ctx.view.kill_msg.clone() };
+    let lw = c.measure(&label, 11.0, Face::Regular);
+    c.text(x + w - 12.0 - lw, y + 12.0, &label, 11.0, Face::Regular, if hovered(ctx, &a) { TEXT } else { DIM });
+    o.hit(x + w - 18.0 - lw, y + 6.0, lw + 12.0, 22.0, a);
+    let row = 28.0;
+    let mut ry = y + 34.0;
+    for p in ctx.live.procs.iter() {
+        if ry + row > y + h - 4.0 {
+            break;
+        }
+        let key = format!("icon:{}", p.path);
+        if let Some(img) = ctx.live.images.get(&key) {
+            c.image_fit(img, x + 12.0, ry + 4.0, 18.0, 18.0);
+        } else {
+            c.icon(x + 21.0, ry + 13.0, ic::APP, 13.0, MUTED);
+        }
+        let mem = crate::clepsidra::fmt_bytes(p.mem);
+        let mw = c.measure(&mem, 11.0, Face::Regular);
+        let armed = ctx.view.kill_armed == Some(p.pid);
+        let ka = Action::Kill(p.pid);
+        let (bw, bx) = (if armed { 52.0 } else { 26.0 }, 0.0);
+        let bx = x + w - 10.0 - bw + bx;
+        c.text_fit(x + 38.0, ry + 5.0, &p.name, 12.5, Face::Regular, TEXT, bx - mw - 16.0 - (x + 38.0));
+        c.text(bx - 8.0 - mw, ry + 6.0, &mem, 11.0, Face::Regular, MUTED);
+        if armed {
+            c.rrect(bx, ry + 3.0, bw, 22.0, 6.0, Color::rgb(229, 83, 75));
+            c.text_center(bx + bw / 2.0, ry + 6.0, if pt { "Fechar" } else { "End" }, 11.0, Face::Semibold, Color::rgb(255, 255, 255));
+        } else {
+            c.rrect(bx, ry + 3.0, bw, 22.0, 6.0, if hovered(ctx, &ka) { Color::rgb(229, 83, 75).a(0.35) } else { Color(255, 255, 255, 12) });
+            c.icon(bx + bw / 2.0, ry + 14.0, '\u{E711}', 9.0, if hovered(ctx, &ka) { Color::rgb(255, 255, 255) } else { MUTED });
+        }
+        o.hit(bx, ry + 3.0, bw, 22.0, ka);
+        ry += row;
+    }
+    if ctx.live.procs.is_empty() {
+        c.text(x + 12.0, y + 40.0, if pt { "Nenhum app aberto" } else { "No apps open" }, 12.0, Face::Regular, DIM);
+    }
 }
 
 fn phone_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
@@ -179,61 +258,80 @@ fn phone_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
     c.card(x, y, w, h, 12.0, CARD, BORDER);
     let phone = crate::localsend::target_phone(ctx.live, &ctx.cfg.iphone.phone_alias);
 
-    // iPhone 14, lock screen: wallpaper, notch, date + clock (19.5:9 like the real thing)
-    let (px, py, pw, ph) = (25.0, y + 10.0, 48.0, 100.0);
+    // The device, drawn as its lock screen with your wallpaper: iPhone (notch), iPad, Android
+    // phone (punch-hole camera) or Android tablet.
+    let device = ctx.cfg.iphone.device.as_str();
+    let tablet = matches!(device, "ipad" | "android_tablet");
+    let android = device.starts_with("android");
+    let (pw, ph) = if tablet { (74.0, 98.0) } else { (48.0, 100.0) };
+    let (px, py) = (24.0, y + 10.0 + (100.0 - ph) / 2.0);
+    let radius = match (tablet, android) {
+        (false, false) => 12.0,
+        (false, true) => 10.0,
+        (true, _) => 7.0,
+    };
+    let bezel = if tablet { 3.5 } else { 2.5 };
     let a = Action::PhoneWallpaper;
-    c.rrect(px, py, pw, ph, 12.0, Color::rgb(10, 12, 18)); // bezel
-    let (sx, sy, sw, sh) = (px + 2.5, py + 2.5, pw - 5.0, ph - 5.0);
+    c.rrect(px, py, pw, ph, radius, Color::rgb(10, 12, 18));
+    let (sx, sy, sw, sh) = (px + bezel, py + bezel, pw - 2.0 * bezel, ph - 2.0 * bezel);
+    let inner_r = (radius - bezel).max(2.0);
     let wall = ctx.cfg.iphone.wallpaper_path().and_then(|p| ctx.live.images.get(&format!("phonewall:{p}")));
     match wall {
         Some(img) => {
-            c.image_cover(img, sx, sy, sw, sh, 9.5);
-            // soft shade at the top so the clock stays readable on bright wallpapers
+            c.image_cover(img, sx, sy, sw, sh, inner_r);
             for i in 0..10 {
                 let k = 1.0 - i as f32 / 10.0;
                 c.rrect(sx, sy + i as f32 * 3.0, sw, 3.0, 0.0, Color(0, 0, 0, (60.0 * k * k) as u8));
             }
         }
-        None => {
-            c.rrect(sx, sy, sw, sh, 9.5, Color::rgb(27, 34, 52));
-        }
+        None => c.rrect(sx, sy, sw, sh, inner_r, Color::rgb(27, 34, 52)),
     }
-    c.rrect_stroke(px, py, pw, ph, 12.0, 1.5, Color::rgb(74, 82, 99));
-    // notch (iPhone 14 has a notch, not the Dynamic Island)
-    c.rrect(px + pw / 2.0 - 9.0, sy - 0.5, 18.0, 5.5, 2.5, Color::rgb(10, 12, 18));
+    c.rrect_stroke(px, py, pw, ph, radius, 1.5, Color::rgb(74, 82, 99));
+    let cxm = px + pw / 2.0;
+    match (tablet, android) {
+        (false, false) => c.rrect(cxm - 9.0, sy - 0.5, 18.0, 5.5, 2.5, Color::rgb(10, 12, 18)), // notch
+        (false, true) => c.circle(cxm, sy + 4.0, 1.8, Color::rgb(10, 12, 18)),                     // punch hole
+        (true, _) => c.circle(cxm, py + bezel / 2.0, 0.9, Color::rgb(60, 66, 80)),                  // bezel camera
+    }
     let t = &ctx.now;
     const WD: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     let wd = util::weekday_mon0(t.wYear as i64, t.wMonth as i64, t.wDay as i64) as usize;
     let date = format!("{} {}", WD[wd], t.wDay);
     let clock = format!("{}:{:02}", t.wHour, t.wMinute);
-    let cxm = px + pw / 2.0;
-    for (dx, dy) in [(0.6, 0.8)] {
-        c.text_center(cxm + dx, py + 12.0 + dy, &date, 5.5, Face::Semibold, Color(0, 0, 0, 90));
-        c.text_center(cxm + dx, py + 18.0 + dy, &clock, 15.0, Face::Semibold, Color(0, 0, 0, 90));
+    let (dy0, cy0, csize) = if android { (py + 10.0, py + 15.0, 14.0) } else { (py + 12.0, py + 18.0, 15.0) };
+    c.text_center(cxm + 0.6, dy0 + 0.8, &date, 5.5, Face::Semibold, Color(0, 0, 0, 90));
+    c.text_center(cxm + 0.6, cy0 + 0.8, &clock, csize, Face::Semibold, Color(0, 0, 0, 90));
+    c.text_center(cxm, dy0, &date, 5.5, Face::Semibold, Color(255, 255, 255, 230));
+    c.text_center(cxm, cy0, &clock, csize, Face::Semibold, Color::rgb(255, 255, 255));
+    if android {
+        c.rrect(cxm - 7.0, py + ph - 6.5, 14.0, 1.6, 0.8, Color(255, 255, 255, 190)); // gesture bar
+    } else {
+        c.rrect(cxm - 9.0, py + ph - 7.0, 18.0, 2.0, 1.0, Color(255, 255, 255, 200)); // home indicator
     }
-    c.text_center(cxm, py + 12.0, &date, 5.5, Face::Semibold, Color(255, 255, 255, 230));
-    c.text_center(cxm, py + 18.0, &clock, 15.0, Face::Semibold, Color::rgb(255, 255, 255));
-    // home indicator + link dot
-    c.rrect(cxm - 9.0, py + ph - 7.0, 18.0, 2.0, 1.0, Color(255, 255, 255, 200));
     c.circle(px + pw - 7.0, py + 8.0, 2.2, if phone.is_some() { GREEN } else { Color(255, 255, 255, 70) });
     if wall.is_none() {
         c.text_center(cxm, py + 58.0, "click to", 6.5, Face::Regular, MUTED);
         c.text_center(cxm, py + 67.0, "set wallpaper", 6.5, Face::Regular, MUTED);
     }
     if hovered(ctx, &a) {
-        c.rrect_stroke(px - 2.0, py - 2.0, pw + 4.0, ph + 4.0, 14.0, 1.5, ctx.accent.a(0.7));
+        c.rrect_stroke(px - 2.0, py - 2.0, pw + 4.0, ph + 4.0, radius + 2.0, 1.5, ctx.accent.a(0.7));
     }
     o.hit(px, py, pw, ph, a);
-
-    let cx = 84.0;
-    let name = if ctx.cfg.iphone.display_name.trim().is_empty() { "iPhone".to_string() } else { ctx.cfg.iphone.display_name.clone() };
+    let noun = match device {
+        "ipad" => "iPad",
+        "android" => "phone",
+        "android_tablet" => "tablet",
+        _ => "iPhone",
+    };
+    let cx = px + pw + 12.0;
+    let name = if ctx.cfg.iphone.display_name.trim().is_empty() { noun.to_string() } else { ctx.cfg.iphone.display_name.clone() };
     c.text_fit(cx, y + 12.0, &name, 17.0, Face::Semibold, TEXT, 200.0);
     if phone.is_some() {
         pill_right(c, x + w - 12.0, y + 13.0, "Ready", GREEN);
     } else {
         pill_right(c, x + w - 12.0, y + 13.0, "Offline", MUTED);
     }
-    let sub = if phone.is_some() { "Same Wi-Fi · LocalSend".to_string() } else { "Open LocalSend on your iPhone".to_string() };
+    let sub = if phone.is_some() { "Same Wi-Fi · LocalSend".to_string() } else { format!("Open LocalSend on your {noun}") };
     c.text_fit(cx, y + 38.0, &sub, 12.0, Face::Regular, MUTED, 290.0);
     let bw = (w - (cx - x) - 12.0 - 12.0) / 3.0;
     let by = y + 64.0;
@@ -254,11 +352,11 @@ fn phone_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
         c.pix.stroke_path(&p, &paint, &st, Transform::identity(), None);
     }
     c.icon(dx + 22.0, dy + dh / 2.0, ic::DOWNLOAD, 18.0, accent);
-    c.text(dx + 42.0, dy + 9.0, "Drop files here to send to iPhone", 13.0, Face::Semibold, TEXT);
+    c.text_fit(dx + 42.0, dy + 9.0, &format!("Drop files here to send to {name}"), 13.0, Face::Semibold, TEXT, dw - 54.0);
     let ev = if ctx.live.phone_busy {
         "Sending…".to_string()
     } else if ctx.live.phone_event.is_empty() {
-        "Or right-click any file › Send to › iPhone".to_string()
+        "Or right-click any file › Send to › HellDeck".to_string()
     } else {
         ctx.live.phone_event.clone()
     };
@@ -266,7 +364,15 @@ fn phone_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
     o.hit(dx, dy, dw, dh, Action::PhoneSend);
 
     // recent photos
-    c.text(x + 12.0, y + 176.0, "RECENT FROM IPHONE", 10.5, Face::Semibold, MUTED);
+    c.text_fit(x + 12.0, y + 176.0, &format!("RECENT FROM {}", name.to_uppercase()), 10.5, Face::Semibold, MUTED, w - 90.0);
+    if !ctx.live.recent_photos.is_empty() {
+        let a = Action::ClearRecent;
+        let lw = c.measure("Clear", 11.0, Face::Semibold) + 16.0;
+        let lx = x + w - 12.0 - lw;
+        c.rrect(lx, y + 172.0, lw, 20.0, 6.0, if hovered(ctx, &a) { CARD_HI } else { Color(255, 255, 255, 10) });
+        c.text(lx + 8.0, y + 174.0, "Clear", 11.0, Face::Semibold, MUTED);
+        o.hit(lx, y + 172.0, lw, 20.0, a);
+    }
     let tw = (w - 24.0 - 4.0 * 6.0) / 5.0;
     let ty = y + 196.0;
     for i in 0..5 {
@@ -379,7 +485,7 @@ fn media_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
     y + h
 }
 
-fn system_card(c: &mut Canvas, ctx: &Ctx, y: f32) {
+fn system_card(c: &mut Canvas, ctx: &Ctx, y: f32) -> f32 {
     let (x, w, h) = (14.0, 372.0, 82.0);
     c.card(x, y, w, h, 12.0, CARD, BORDER);
     let s = &ctx.live.sys;
@@ -396,6 +502,7 @@ fn system_card(c: &mut Canvas, ctx: &Ctx, y: f32) {
         c.text(cx, y + 30.0, &txt, 22.0, Face::Semibold, TEXT);
         c.bar(cx, y + 66.0, cw, 3.0, v.unwrap_or(0.0) / 100.0, ctx.accent, TRACK);
     }
+    y + h
 }
 
 // ───────────────────────────── center ─────────────────────────────
@@ -415,6 +522,10 @@ pub fn filtered_apps<'a>(apps: &'a [App], search: &str) -> Vec<(usize, &'a App)>
 pub fn draw_center(c: &mut Canvas, ctx: &Ctx, focused: bool) -> Vec<Hit> {
     let mut o = Out { hits: Vec::new() };
     background(c, CENTER_W, ctx.cfg);
+    if ctx.view.page == Page::Settings {
+        draw_settings(c, &mut o, ctx);
+        return o.hits;
+    }
     let pt = ctx.cfg.language.starts_with("pt");
 
     // search
@@ -861,4 +972,205 @@ fn tasks_body(c: &mut Canvas, o: &mut Out, ctx: &Ctx, x: f32, y: f32, w: f32, h:
         o.hit(x + 6.0, ty, w - 12.0, row_h - 2.0, a);
         ty += row_h;
     }
+}
+
+// ───────────────────────────── settings ─────────────────────────────
+
+fn section(c: &mut Canvas, x: f32, y: f32, title: &str) {
+    c.text(x, y, title, 11.0, Face::Semibold, MUTED);
+}
+
+fn chip(c: &mut Canvas, o: &mut Out, ctx: &Ctx, x: f32, y: f32, label: &str, on: bool, a: Action) -> f32 {
+    let w = c.measure(label, 12.0, Face::Semibold) + 24.0;
+    let fill = if on { ctx.accent.a(0.22) } else if hovered(ctx, &a) { CARD_HI } else { Color(255, 255, 255, 12) };
+    let border = if on { ctx.accent.a(0.7) } else { Color(255, 255, 255, 26) };
+    c.card(x, y, w, 30.0, 15.0, fill, border);
+    c.text(x + 12.0, y + 6.0, label, 12.0, Face::Semibold, if on { TEXT } else { Color::rgb(196, 203, 214) });
+    o.hit(x, y, w, 30.0, a);
+    w
+}
+
+fn small_icon_button(c: &mut Canvas, o: &mut Out, ctx: &Ctx, x: f32, y: f32, glyph: char, a: Action, danger: bool) {
+    let hov = hovered(ctx, &a);
+    let fill = if hov && danger { Color::rgb(229, 83, 75).a(0.35) } else if hov { CARD_HI } else { Color(255, 255, 255, 10) };
+    c.rrect(x, y, 26.0, 26.0, 7.0, fill);
+    c.icon(x + 13.0, y + 13.0, glyph, 10.0, if hov { TEXT } else { MUTED });
+    o.hit(x, y, 26.0, 26.0, a);
+}
+
+fn draw_settings(c: &mut Canvas, o: &mut Out, ctx: &Ctx) {
+    let pt = ctx.cfg.language.starts_with("pt");
+    let (x, w) = (22.0, CENTER_W - 44.0);
+    // header
+    let back = Action::SettingsBack;
+    c.rrect(x, 18.0, 34.0, 34.0, 9.0, if hovered(ctx, &back) { CARD_HI } else { Color(255, 255, 255, 12) });
+    c.icon(x + 17.0, 35.0, ic::LEFT, 12.0, TEXT);
+    o.hit(x, 18.0, 34.0, 34.0, back);
+    c.text(x + 48.0, 22.0, if pt { "Configurações" } else { "Settings" }, 20.0, Face::Semibold, TEXT);
+    let adv = Action::OpenConfigFile;
+    let al = if pt { "Abrir config.json" } else { "Open config.json" };
+    let aw = c.measure(al, 11.0, Face::Regular);
+    c.text(x + w - aw, 30.0, al, 11.0, Face::Regular, if hovered(ctx, &adv) { TEXT } else { DIM });
+    o.hit(x + w - aw - 6.0, 22.0, aw + 12.0, 26.0, adv);
+
+    // device
+    let mut y = 72.0;
+    section(c, x, y, if pt { "SEU APARELHO" } else { "YOUR DEVICE" });
+    y += 20.0;
+    let dev = ctx.cfg.iphone.device.as_str();
+    let mut cx = x;
+    for (id, label) in [("iphone", "iPhone"), ("ipad", "iPad"), ("android", "Android phone"), ("android_tablet", "Android tablet")] {
+        cx += chip(c, o, ctx, cx, y, label, dev == id, Action::SetDevice(id)) + 8.0;
+    }
+    y += 44.0;
+    // name field
+    c.text(x, y + 8.0, if pt { "Nome" } else { "Name" }, 13.0, Face::Regular, MUTED);
+    let (fx, fw) = (x + 110.0, w - 110.0);
+    let editing = ctx.view.editing.is_some();
+    let a = Action::EditName;
+    c.card(fx, y, fw, 34.0, 9.0, Color(255, 255, 255, if editing { 20 } else { 12 }), if editing { ctx.accent.a(0.8) } else { Color(255, 255, 255, 26) });
+    let text = ctx.view.editing.clone().unwrap_or_else(|| ctx.cfg.iphone.display_name.clone());
+    let tw = c.text_fit(fx + 12.0, y + 8.0, &text, 13.0, Face::Regular, TEXT, fw - 24.0);
+    if editing {
+        c.rrect(fx + 13.0 + tw, y + 8.0, 1.5, 18.0, 0.5, ctx.accent);
+    } else {
+        let hint = if pt { "clique para editar" } else { "click to edit" };
+        let hw = c.measure(hint, 11.0, Face::Regular);
+        c.text(fx + fw - 12.0 - hw, y + 10.0, hint, 11.0, Face::Regular, DIM);
+    }
+    o.hit(fx, y, fw, 34.0, a);
+    y += 46.0;
+    // phone wallpaper
+    c.text(x, y + 8.0, if pt { "Papel de parede" } else { "Wallpaper" }, 13.0, Face::Regular, MUTED);
+    let thumb = ctx.cfg.iphone.wallpaper_path().and_then(|p| ctx.live.images.get(&format!("phonewall:{p}")));
+    if let Some(img) = thumb {
+        c.image_cover(img, x + 110.0, y - 4.0, 22.0, 42.0, 4.0);
+    } else {
+        c.rrect(x + 110.0, y - 4.0, 22.0, 42.0, 4.0, Color(255, 255, 255, 14));
+    }
+    button(c, o, ctx, x + 144.0, y, 150.0, 34.0, if pt { "Escolher imagem…" } else { "Choose image…" }, Action::PhoneWallpaper);
+    if thumb.is_some() {
+        button(c, o, ctx, x + 302.0, y, 90.0, 34.0, if pt { "Remover" } else { "Remove" }, Action::RemovePhoneWallpaper);
+    }
+    y += 58.0;
+
+    // wallpapers folder
+    section(c, x, y, if pt { "PAPÉIS DE PAREDE DO PC" } else { "PC WALLPAPERS" });
+    y += 20.0;
+    c.card(x, y, w - 170.0, 34.0, 9.0, Color(255, 255, 255, 10), Color(255, 255, 255, 20));
+    c.text_fit(x + 12.0, y + 9.0, &util::expand(&ctx.cfg.wallpapers.folder), 12.0, Face::Regular, Color::rgb(196, 203, 214), w - 194.0);
+    button(c, o, ctx, x + w - 160.0, y, 160.0, 34.0, if pt { "Escolher pasta…" } else { "Choose folder…" }, Action::WallFolder);
+    y += 54.0;
+
+    // pinned apps
+    section(c, x, y, if pt { "APPS FIXADOS" } else { "PINNED APPS" });
+    y += 20.0;
+    let row = 36.0;
+    let max_rows = (((PANEL_H - 70.0) - y) / row).floor().max(1.0) as usize;
+    for (i, app) in ctx.apps.iter().enumerate().take(max_rows) {
+        let ry = y + i as f32 * row;
+        c.rrect(x, ry, w, row - 4.0, 8.0, Color(255, 255, 255, 8));
+        let ia = Action::AppIcon(i);
+        let key = format!("icon:{}", app.icon_src.clone().unwrap_or_default());
+        if let Some(img) = ctx.live.images.get(&key) {
+            c.image_fit(img, x + 8.0, ry + 4.0, 24.0, 24.0);
+        } else {
+            c.icon(x + 20.0, ry + 16.0, ic::APP, 14.0, MUTED);
+        }
+        if hovered(ctx, &ia) {
+            c.rrect_stroke(x + 5.0, ry + 1.0, 30.0, 30.0, 7.0, 1.2, ctx.accent.a(0.7));
+        }
+        o.hit(x + 5.0, ry + 1.0, 30.0, 30.0, ia);
+        c.text_fit(x + 44.0, ry + 7.0, &app.name, 13.0, Face::Regular, if app.target.is_some() { TEXT } else { MUTED }, w - 190.0);
+        if app.target.is_none() {
+            let nw = c.measure(&app.name, 13.0, Face::Regular).min(w - 190.0);
+            c.text(x + 52.0 + nw, ry + 9.0, if pt { "não encontrado" } else { "not found" }, 10.5, Face::Regular, DIM);
+        }
+        let bx = x + w - 3.0 * 30.0 - 4.0;
+        small_icon_button(c, o, ctx, bx, ry + 3.0, '\u{E70E}', Action::AppUp(i), false);
+        small_icon_button(c, o, ctx, bx + 30.0, ry + 3.0, '\u{E70D}', Action::AppDown(i), false);
+        small_icon_button(c, o, ctx, bx + 60.0, ry + 3.0, '\u{E711}', Action::AppRemove(i), true);
+    }
+    let ay = y + ctx.apps.len().min(max_rows) as f32 * row + 4.0;
+    button(c, o, ctx, x, ay.min(PANEL_H - 60.0), 150.0, 34.0, if pt { "+ Adicionar app…" } else { "+ Add app…" }, Action::AppAdd);
+    let hint = if pt { "Clique no ícone de um app para trocá-lo (PNG 256 px fica melhor)" } else { "Click an app's icon to change it (a 256 px PNG looks best)" };
+    c.text_fit(x + 162.0, ay.min(PANEL_H - 60.0) + 10.0, hint, 11.0, Face::Regular, DIM, w - 170.0);
+}
+
+// ───────────────────────────── hellight ─────────────────────────────
+
+pub const HL_W: f32 = 680.0;
+pub const HL_ROW: f32 = 48.0;
+pub const HL_TOP: f32 = 64.0;
+
+pub fn hl_height(rows: usize) -> f32 {
+    if rows == 0 {
+        HL_TOP
+    } else {
+        HL_TOP + 8.0 + rows as f32 * HL_ROW + 10.0
+    }
+}
+
+pub fn draw_hellight(c: &mut Canvas, ctx: &Ctx, items: &[crate::hellight::Item]) -> Vec<Hit> {
+    use crate::hellight::Kind;
+    let mut o = Out { hits: Vec::new() };
+    let h = hl_height(items.len());
+    let base = Color::hex(&ctx.cfg.theme.panel, Color::rgb(18, 22, 31));
+    let alpha = if ctx.cfg.theme.acrylic { ctx.cfg.theme.panel_alpha } else { ctx.cfg.theme.panel_alpha.max(0.94) };
+    c.rrect(0.0, 0.0, HL_W, h, RADIUS, base.a(alpha));
+    c.rrect_stroke(0.0, 0.0, HL_W, h, RADIUS, 1.0, Color(255, 255, 255, 28));
+    // search line
+    c.icon(30.0, HL_TOP / 2.0, ic::SEARCH, 18.0, ctx.accent);
+    if ctx.view.hl_query.is_empty() {
+        c.text(56.0, 19.0, "Hellight — apps, files, math, web", 19.0, Face::Regular, DIM);
+    } else {
+        let w = c.text_fit(56.0, 19.0, &ctx.view.hl_query, 19.0, Face::Regular, TEXT, HL_W - 90.0);
+        c.rrect(58.0 + w, 20.0, 1.8, 24.0, 0.6, ctx.accent);
+    }
+    if items.is_empty() {
+        return o.hits;
+    }
+    c.rrect(16.0, HL_TOP, HL_W - 32.0, 1.0, 0.0, Color(255, 255, 255, 18));
+    let mut y = HL_TOP + 8.0;
+    let mut last_kind: Option<Kind> = None;
+    for (i, it) in items.iter().enumerate() {
+        let sel = i == ctx.view.hl_sel;
+        let a = Action::Hl(i);
+        if sel {
+            c.rrect(8.0, y, HL_W - 16.0, HL_ROW - 4.0, 10.0, ctx.accent.a(0.22));
+        } else if hovered(ctx, &a) {
+            c.rrect(8.0, y, HL_W - 16.0, HL_ROW - 4.0, 10.0, Color(255, 255, 255, 12));
+        }
+        let key = format!("icon:{}", it.icon);
+        if !it.icon.is_empty() && ctx.live.images.get(&key).is_some() {
+            c.image_fit(ctx.live.images.get(&key).unwrap(), 22.0, y + 8.0, 28.0, 28.0);
+        } else {
+            let g = match it.kind {
+                Kind::Calc => '\u{E8EF}',
+                Kind::Web => '\u{E774}',
+                Kind::Folder => ic::FOLDER,
+                Kind::File => '\u{E8A5}',
+                Kind::App => ic::APP,
+            };
+            c.icon(36.0, y + 22.0, g, 17.0, if it.kind == Kind::Calc { ctx.accent } else { MUTED });
+        }
+        let tag = match it.kind {
+            Kind::Calc => "Math",
+            Kind::App => "App",
+            Kind::File => "File",
+            Kind::Folder => "Folder",
+            Kind::Web => "Web",
+        };
+        let tw = c.measure(tag, 10.5, Face::Semibold) + 14.0;
+        if last_kind.as_ref() != Some(&it.kind) || sel {
+            c.card(HL_W - 24.0 - tw, y + 13.0, tw, 18.0, 9.0, Color(255, 255, 255, 10), Color(255, 255, 255, 22));
+            c.text(HL_W - 24.0 - tw + 7.0, y + 14.0, tag, 10.5, Face::Semibold, MUTED);
+        }
+        last_kind = Some(it.kind.clone());
+        c.text_fit(62.0, y + 5.0, &it.title, 14.5, Face::Semibold, TEXT, HL_W - 110.0 - tw);
+        c.text_fit(62.0, y + 25.0, &it.subtitle, 11.0, Face::Regular, MUTED, HL_W - 110.0 - tw);
+        o.hit(8.0, y, HL_W - 16.0, HL_ROW - 4.0, a);
+        y += HL_ROW;
+    }
+    o.hits
 }

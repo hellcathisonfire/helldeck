@@ -21,6 +21,9 @@ One small `.exe`. No Electron, no Python, no runtime. It sleeps when it's not on
 | **Devices**: controller & headset battery, wired keyboard/mouse | **Search**: type to filter, Enter to launch, `+ text` adds a task | **Wallpapers**: browse a folder as a grid, click to apply, optional shuffle |
 | **Now playing**: *any* app that uses media keys (YouTube Music, a video in your browser, Spotify, HellTunes, VLC…) | **Clock + calendar** | **Downloads**: what [Clepsidra](https://github.com/hellcathisonfire/Clepsidra) is downloading, with size, speed, % and time left · **Today**: a tiny task list |
 | **System**: CPU / GPU / RAM | | |
+| **Running apps**: what's open, how much memory it uses, and an end-task button | | |
+
+Plus **Hellight** (Win+Space): one search box for every app, your files (Windows search index), quick math and web search.
 
 ## Why it's light
 
@@ -69,7 +72,34 @@ Prefer the normal Start menu with HellDeck's side panels next to it? Set `"mode"
 
 ## Settings
 
-Everything lives in **`%APPDATA%\HellDeck\config.json`**. The ⚙ button in HellDeck opens it, and changes apply the next time HellDeck opens. A full example is in [`config.example.json`](config.example.json).
+Click **⚙** in HellDeck (or right-click an app tile) to open the settings page:
+
+- **Your device**: iPhone, iPad, Android phone or Android tablet. The card draws the right shape (notch, punch-hole camera, tablet) and wording.
+- **Name**: click the field and type. Enter saves, Esc cancels.
+- **Wallpaper**: the picture shown on the little device. HellDeck keeps its own copy.
+- **PC wallpapers**: the folder the wallpaper grid shows.
+- **Pinned apps**: reorder with ↑ ↓, remove with ✕, **+ Add app…** to pin any exe or shortcut, and click an app's icon to give it your own (a 256 px PNG looks best).
+
+Everything is saved to **`%APPDATA%\HellDeck\config.json`**. **Open config.json** at the top of the settings page has every option, including the ones below. A full example is in [`config.example.json`](config.example.json).
+
+### Hellight (Win+Space)
+
+Press **Win+Space** anywhere. Type to search:
+
+- **Apps**: everything installed, including Store apps (the same list the Start menu uses). Matches on start of name, start of any word, or initials (`vsc` → Visual Studio Code).
+- **Files and folders**: from the Windows search index, so nothing extra is crawled or stored.
+- **Math**: `12*8+4`, `(3,5+2)^2`. Enter copies the result.
+- **Web**: the last row searches the web.
+
+↑ ↓ to move, Enter to open, Esc to clear or close. Typing in HellDeck's own search box and pressing Enter with no pinned match also opens Hellight with your text. Win+Space normally switches keyboard layouts; turn Hellight off with `"trigger": { "hellight": false }` to get that back.
+
+### Running apps
+
+Below the PC stats: every program with a window, sorted by memory. Click **✕** once, it turns into a red **End** button, click again to end the task. That's the same as Task Manager's End task, so unsaved work in that app is lost. Apps running as administrator can't be ended from here. **Task Manager** at the top opens the real one.
+
+### Recent from your phone
+
+**Clear** hides the pictures currently shown there. Nothing is deleted; new pictures show up as they arrive.
 
 ### Apps
 

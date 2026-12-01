@@ -47,6 +47,8 @@ pub struct Trigger {
     /// "hotkey_only": only the hotkey opens HellDeck.
     pub mode: String,
     pub hotkey: String,
+    /// Win+Space opens Hellight (HellDeck's search) instead of switching keyboard layout.
+    pub hellight: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -115,6 +117,8 @@ pub struct Claude {
 #[serde(default)]
 pub struct Iphone {
     pub enabled: bool,
+    /// iphone | ipad | android | android_tablet (only changes how the card looks and reads).
+    pub device: String,
     /// Name shown on the card, whatever the phone calls itself in LocalSend.
     pub display_name: String,
     /// Your iPhone's wallpaper, shown on the little phone (click the phone to pick it).
@@ -140,7 +144,7 @@ pub struct Updates {
 
 impl Default for Trigger {
     fn default() -> Self {
-        Self { mode: "replace_start".into(), hotkey: "Ctrl+Alt+Space".into() }
+        Self { mode: "replace_start".into(), hotkey: "Ctrl+Alt+Space".into(), hellight: true }
     }
 }
 impl Default for Theme {
@@ -186,6 +190,7 @@ impl Default for Iphone {
     fn default() -> Self {
         Self {
             enabled: true,
+            device: "iphone".into(),
             display_name: "iPhone 14".into(),
             wallpaper: String::new(),
             pc_name: util::env("COMPUTERNAME").unwrap_or_else(|| "HellDeck PC".into()),
@@ -295,6 +300,8 @@ pub struct State {
     pub last_update_check: i64,
     pub localsend_fingerprint: String,
     pub clepsidra_id: String,
+    /// "Clear" on Recent from phone: pictures received before this (unix time) aren't shown.
+    pub recent_cleared_at: i64,
 }
 
 impl State {

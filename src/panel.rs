@@ -22,6 +22,7 @@ pub enum Side {
     Left,
     Center,
     Right,
+    Hellight,
 }
 
 pub struct Panel {
@@ -82,7 +83,7 @@ fn set_acrylic(hwnd: HWND, enable: bool, tint_rgb: (u8, u8, u8)) {
 impl Panel {
     pub fn create(side: Side, owner_instance: windows::Win32::Foundation::HINSTANCE) -> windows::core::Result<Panel> {
         let mut ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
-        if side != Side::Center {
+        if side != Side::Center && side != Side::Hellight {
             // Side panels never take focus, so clicking them doesn't dismiss the hub.
             ex |= WS_EX_NOACTIVATE;
         }

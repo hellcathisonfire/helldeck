@@ -194,7 +194,28 @@ pub fn is_image(p: &Path) -> bool {
     )
 }
 
+/// Newest `n` image files in a folder modified after `after` (unix seconds).
+pub fn newest_images_after(dir: &Path, n: usize, after: i64) -> Vec<PathBuf> {
+    let cut = std::time::UNIX_EPOCH + std::time::Duration::from_secs(after.max(0) as u64);
+    let mut v: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if !is_image(&p) {
+                return None;
+            }
+            let m = e.metadata().ok()?.modified().ok()?;
+            (m > cut).then_some((m, p))
+        })
+        .collect();
+    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.into_iter().take(n).map(|x| x.1).collect()
+}
+
 /// Newest `n` image files in a folder (non-recursive).
+#[allow(dead_code)]
 pub fn newest_images(dir: &Path, n: usize) -> Vec<PathBuf> {
     let mut v: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()

@@ -24,6 +24,10 @@ fn message(text: &str, error: bool) {
 }
 
 fn sendto_link() -> Option<PathBuf> {
+    util::env("APPDATA").map(|a| PathBuf::from(a).join("Microsoft\\Windows\\SendTo\\HellDeck.lnk"))
+}
+
+fn legacy_sendto_link() -> Option<PathBuf> {
     util::env("APPDATA").map(|a| PathBuf::from(a).join("Microsoft\\Windows\\SendTo\\iPhone (HellDeck).lnk"))
 }
 
@@ -176,7 +180,7 @@ pub fn install_with(interactive: bool) {
             let _ = std::fs::remove_file(dir.join(f));
         }
     }
-    for l in [sendto_link(), startmenu_link(), style_link()].into_iter().flatten() {
+    for l in [sendto_link(), legacy_sendto_link(), startmenu_link(), style_link()].into_iter().flatten() {
         let _ = std::fs::remove_file(l);
     }
     if !src.eq(&dest) {
@@ -188,7 +192,7 @@ pub fn install_with(interactive: bool) {
     register_uninstall(&dest);
     set_run(Some(&format!("\"{}\"", dest.display())));
     if let Some(l) = sendto_link() {
-        let _ = make_link(&l, &dest, "--send", "Send to your iPhone with HellDeck");
+        let _ = make_link(&l, &dest, "--send", "Send to your phone with HellDeck");
     }
     if let Some(l) = startmenu_link() {
         let _ = make_link(&l, &dest, "", "HellDeck");
@@ -261,7 +265,7 @@ pub fn uninstall() {
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, UNINSTALL_KEY);
     }
-    for l in [sendto_link(), startmenu_link(), style_link()].into_iter().flatten() {
+    for l in [sendto_link(), legacy_sendto_link(), startmenu_link(), style_link()].into_iter().flatten() {
         let _ = std::fs::remove_file(l);
     }
     if firewall_rule_exists() {

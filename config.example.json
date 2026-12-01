@@ -1,7 +1,8 @@
 {
   "trigger": {
     "mode": "replace_start",
-    "hotkey": "Ctrl+Alt+Space"
+    "hotkey": "Ctrl+Alt+Space",
+    "hellight": true
   },
   "theme": {
     "accent": "#4f9cff",
@@ -44,7 +45,9 @@
   },
   "iphone": {
     "enabled": true,
+    "device": "iphone",
     "display_name": "iPhone 14",
+    "wallpaper": "",
     "pc_name": "HELLCATH-PC",
     "phone_alias": "",
     "receive_folder": "%USERPROFILE%\\Pictures\\iPhone",
