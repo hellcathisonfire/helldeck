@@ -1,9 +1,12 @@
 name: Release
 
-# Push a tag like v0.1.0 to publish a release. The in-app updater reads these.
+# Publish a release either by pushing a tag like v0.1.0, or by clicking
+# "Run workflow" in the Actions tab (it releases the version in Cargo.toml).
+# The in-app updater and install.ps1 read these releases.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,17 +16,23 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check tag matches Cargo.toml
+      - name: Work out the version
+        id: ver
         shell: pwsh
         run: |
           $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ("v$ver" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} != Cargo.toml v$ver" }
+          $tag = "v$ver"
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne $tag) {
+            throw "Tag ${{ github.ref_name }} doesn't match Cargo.toml version $ver"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
       - name: Build
         run: cargo build --release --locked
       - name: Package
         shell: pwsh
         run: |
-          $name = "helldeck-${{ github.ref_name }}-x86_64"
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $name = "helldeck-$tag-x86_64"
           New-Item -ItemType Directory -Force dist/$name | Out-Null
           Copy-Item target/release/helldeck.exe, README.md, LICENSE, config.example.json, scripts/install.ps1 dist/$name/
           Compress-Archive -Path dist/$name/* -DestinationPath dist/$name.zip
@@ -35,6 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $name = "helldeck-${{ github.ref_name }}-x86_64"
-          gh release create "${{ github.ref_name }}" "dist/$name.zip" "dist/$name.zip.sha256" "dist/install.ps1" `
-            --title "HellDeck ${{ github.ref_name }}" --generate-notes
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $name = "helldeck-$tag-x86_64"
+          gh release create $tag "dist/$name.zip" "dist/$name.zip.sha256" "dist/install.ps1" `
+            --target "${{ github.sha }}" --title "HellDeck $tag" --generate-notes

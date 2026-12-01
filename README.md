@@ -145,7 +145,9 @@ cargo build --release
 # target\release\helldeck.exe
 ```
 
-Requires Rust 1.80+ with the MSVC toolchain. Pushing a tag like `v0.1.1` runs the release workflow, which builds, zips, checksums and publishes. The tag must match `version` in `Cargo.toml`.
+Requires Rust 1.80+ with the MSVC toolchain.
+
+**Releasing:** bump `version` in `Cargo.toml`, push, then either open **Actions › Release › Run workflow**, or push a matching tag (`git tag v0.1.1 && git push origin v0.1.1`). The workflow builds, zips, checksums and publishes the release that the updater and installer use.
 
 ## Troubleshooting
 
