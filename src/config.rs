@@ -117,6 +117,8 @@ pub struct Iphone {
     pub enabled: bool,
     /// Name shown on the card, whatever the phone calls itself in LocalSend.
     pub display_name: String,
+    /// Your iPhone's wallpaper, shown on the little phone (click the phone to pick it).
+    pub wallpaper: String,
     /// Name this PC shows up as in LocalSend on the iPhone.
     pub pc_name: String,
     /// Only talk to this LocalSend device (your iPhone's name in LocalSend). Empty = first phone found.
@@ -185,6 +187,7 @@ impl Default for Iphone {
         Self {
             enabled: true,
             display_name: "iPhone 14".into(),
+            wallpaper: String::new(),
             pc_name: util::env("COMPUTERNAME").unwrap_or_else(|| "HellDeck PC".into()),
             phone_alias: String::new(),
             receive_folder: util::home().join("Pictures\\iPhone").to_string_lossy().into(),
@@ -236,6 +239,14 @@ impl Default for Config {
 
 pub fn config_path() -> PathBuf {
     util::appdata_dir().join("config.json")
+}
+
+impl Iphone {
+    /// The phone wallpaper file, if one is set and still exists.
+    pub fn wallpaper_path(&self) -> Option<String> {
+        let p = util::expand(self.wallpaper.trim());
+        (!p.is_empty() && std::path::Path::new(&p).is_file()).then_some(p)
+    }
 }
 
 impl Config {

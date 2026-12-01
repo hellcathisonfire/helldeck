@@ -322,7 +322,26 @@ impl App {
             let _ = GetMonitorInfoW(mon, &mut mi);
             let (mut dx, mut dy) = (96u32, 96u32);
             let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-            (mi.rcWork, dx as f32 / 96.0)
+            let mut work = mi.rcWork;
+            // Taskbar styles (or auto-hide) can let the work area reach under the taskbar, so never
+            // go lower than the top of the bottom taskbar on this monitor or of its Start button.
+            let screen = mi.rcMonitor;
+            if let Ok(tray) = FindWindowW(w!("Shell_TrayWnd"), None) {
+                let mut tr = RECT::default();
+                if !tray.0.is_null() && GetWindowRect(tray, &mut tr).is_ok() {
+                    let on_this_monitor = tr.left < screen.right && tr.right > screen.left;
+                    let at_bottom = tr.bottom >= screen.bottom - 2 && tr.top > screen.top + (screen.bottom - screen.top) / 2;
+                    if on_this_monitor && at_bottom {
+                        work.bottom = work.bottom.min(tr.top);
+                    }
+                }
+            }
+            if let Some(sb) = trigger::start_button() {
+                if sb.left >= screen.left && sb.right <= screen.right && sb.top > screen.top + (screen.bottom - screen.top) / 2 {
+                    work.bottom = work.bottom.min(sb.top);
+                }
+            }
+            (work, dx as f32 / 96.0)
         }
     }
 
@@ -375,6 +394,12 @@ impl App {
                 if !have.contains(&key) {
                     jobs.push((key, src.clone(), icon_px, true));
                 }
+            }
+        }
+        if let Some(p) = self.cfg.iphone.wallpaper_path() {
+            let key = format!("phonewall:{p}");
+            if !have.contains(&key) {
+                jobs.push((key, p, (220.0 * s) as i32, false));
             }
         }
         let l = self.live.lock().unwrap();
@@ -739,6 +764,22 @@ impl App {
             Action::CalNext => {
                 self.view.cal_offset += 1;
                 self.render(1);
+            }
+            Action::PhoneWallpaper => {
+                self.hide();
+                let picked = clipboard::pick_files(self.host).into_iter().find(|p| util::is_image(p));
+                if let Some(src) = picked {
+                    // Keep our own copy, so it still works if the original moves.
+                    let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "jpg".into());
+                    let dest = util::appdata_dir().join(format!("iphone-wallpaper.{ext}"));
+                    if std::fs::copy(&src, &dest).is_ok() {
+                        self.cfg.iphone.wallpaper = dest.to_string_lossy().to_string();
+                        self.save_config();
+                        // drop any old cached copy so the new picture loads
+                        self.live.lock().unwrap().images.retain(|k, _| !k.starts_with("phonewall:"));
+                    }
+                }
+                self.show(None);
             }
             Action::TabDownloads => {
                 self.view.tab = Some(Tab::Downloads);

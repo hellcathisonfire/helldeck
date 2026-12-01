@@ -1,22 +1,65 @@
-# HellDeck taskbar style for the Windhawk mod "Windows 11 Taskbar Styler" (default colours).
-# `helldeck.exe --taskbar-style` generates this from your own HellDeck colours.
-theme: DockLike
+theme: ""
 styleConstants:
-  - DockTopGap=1
-  - DockBottomGap=3
-  - DockBackground=<AcrylicBrush TintColor="#FF12161F" TintOpacity="0.78" TintLuminosityOpacity="0.9" FallbackColor="#F212161F" />
+  - HdBackground=<AcrylicBrush TintColor="#FF12161F" TintOpacity="0.78" TintLuminosityOpacity="0.9" FallbackColor="#F212161F" />
+  - HdPad=8
+  - HdTop=4
+  - HdBottom=4
+  - TrayInFrame=(TrayInFrameWidth==``?0:taskbarDock!=`vertical`)
+  - HdOffset=max((HdContainerWidth-HdRepeaterWidth-2*$HdPad)/2,0)
 controlStyles:
+  - target: Taskbar.TaskbarFrame > Grid#RootGrid@DockingStates
+    styles:
+      - Tag=horizontal
+      - Tag@DockedLeft=vertical
+      - Tag@DockedRight=vertical
+      - Tag=>taskbarDock
+  - target: :root > ScrollViewer > ScrollContentPresenter > Border
+    styles:
+      - ActualWidth=>HdContainerWidth
+  - target: Taskbar.TaskbarExtensionElement > ContentPresenter > SystemTray.SystemTrayFrame
+    styles:
+      - ActualWidth=>TrayInFrameWidth
+  - target: ScrollViewer > ScrollContentPresenter > Border > Grid
+    styles:
+      - ColumnDefinitions:=<ColumnDefinitionCollection><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></ColumnDefinitionCollection>
+      - HorizontalAlignment=Stretch
+  - target: Taskbar.TaskbarFrame
+    styles:
+      - Grid.Column=1
+      - Width={{taskbarDock==`vertical`?skip():`Auto`}}
+      - HorizontalAlignment={{taskbarDock==`vertical`?skip():$TrayInFrame?`Left`:`Right`}}
+      - MinWidth={{$TrayInFrame?$HdOffset+HdRepeaterWidth+2*$HdPad:skip()}}
+  - target: Taskbar.TaskbarFrame > Grid#RootGrid > Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater
+    styles:
+      - HorizontalAlignment={{$TrayInFrame?`Left`:skip()}}
+      - Margin={{$TrayInFrame?0:`$HdPad,0,$HdPad,0`}}
+      - ActualWidth=>HdRepeaterWidth
+  - target: Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater > Taskbar.ExperienceToggleButton, Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater > Taskbar.TaskListButton, Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater > Taskbar.AugmentedEntryPointButton, Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater > Taskbar.TaskbarExtensionElement, Microsoft.UI.Xaml.Controls.ItemsRepeater#TaskbarFrameRepeater > Taskbar.OverflowToggleButton
+    styles:
+      - Margin={{$TrayInFrame?$HdPad+$HdOffset:skip()}},0,{{$TrayInFrame?-($HdPad+$HdOffset):skip()}},0
   - target: Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid
     styles:
+      - Background:=$HdBackground
       - CornerRadius=14
       - BorderThickness=1
       - BorderBrush:=<SolidColorBrush Color="#1FFFFFFF" />
+      - Margin={{$TrayInFrame?$HdOffset:0}},$HdTop,0,$HdBottom
+  - target: Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid > Rectangle#BackgroundFill
+    styles:
+      - Fill=Transparent
+  - target: Rectangle#BackgroundStroke
+    styles:
+      - Visibility=Collapsed
   - target: StackPanel#SystemTrayFrameGrid, Grid#SystemTrayFrameGrid
     styles:
-      - Margin=-4,-11,-4,-9
+      - Background:={{$TrayInFrame?`<SolidColorBrush Color="Transparent" />`:`$HdBackground`}}
       - CornerRadius=14
-      - BorderThickness=1
-      - BorderBrush:=<SolidColorBrush Color="#1FFFFFFF" />
+      - Margin={{$TrayInFrame?0:`6,$HdTop,0,$HdBottom`}}
+      - Padding={{$TrayInFrame?`0,0,4,0`:`6,0,6,0`}}
+  - target: SystemTray.SystemTrayFrame
+    styles:
+      - Grid.Column={{$TrayInFrame?skip():2}}
+      - HorizontalAlignment={{$TrayInFrame?skip():`Left`}}
   - target: Taskbar.ExperienceToggleButton
     styles:
       - CornerRadius=10

@@ -33,7 +33,9 @@ HellDeck is written in Rust and talks to Windows directly:
 
 ## Install
 
-**One line** (PowerShell):
+**Setup:** download **[HellDeck-Setup.exe](https://github.com/hellcathisonfire/helldeck/releases/latest/download/HellDeck-Setup.exe)** and double-click it. If HellDeck is already installed (any version, even one running as admin), Setup closes it, removes the old files and shortcuts, and installs the new one. Your settings are kept. Windows SmartScreen may warn the first time because the exe isn't signed: **More info › Run anyway**.
+
+**Or one line** (PowerShell):
 
 ```powershell
 irm https://github.com/hellcathisonfire/helldeck/releases/latest/download/install.ps1 | iex
@@ -46,9 +48,11 @@ Installing is per-user (no admin):
 - copies the exe to `%LOCALAPPDATA%\Programs\HellDeck`
 - starts it with Windows (registry `Run` key)
 - adds **Send to › iPhone (HellDeck)** to Explorer's right-click menu
-- asks once (UAC) to open port 53317 on *private* networks for LocalSend. You can say no; receiving from the phone then won't work until you allow it.
+- asks once (UAC) to open port 53317 on *private* networks for LocalSend, only if that rule doesn't exist yet. You can say no; receiving from the phone then won't work until you allow it.
+- lists HellDeck in **Settings › Apps**, with a working Uninstall button
+- always starts HellDeck as you, never as admin, even if Setup itself was run as admin
 
-**Uninstall:** `helldeck.exe --uninstall` (or `%LOCALAPPDATA%\Programs\HellDeck\helldeck.exe --uninstall`). Your Start menu goes straight back to normal.
+**Uninstall:** **Settings › Apps › Installed apps › HellDeck › Uninstall** (or `helldeck.exe --uninstall`). Your Start menu goes straight back to normal.
 
 ## Using it
 
@@ -94,7 +98,7 @@ Apple doesn't let Windows talk to an iPhone the way Android allows ADB, so HellD
 3. **iPhone → PC:** in any app tap **Share › LocalSend ›** your PC's name. Files land in `iphone.receive_folder` (default `Pictures\iPhone`) and appear under *Recent from iPhone*.
 4. **Clipboard:** the **Clipboard** button sends your PC clipboard text to the phone. Text shared from the phone goes straight into the PC clipboard.
 
-The card always shows `display_name` (default **iPhone 14**), whatever the phone calls itself in LocalSend.
+The card always shows `display_name` (default **iPhone 14**), whatever the phone calls itself in LocalSend. **Click the little phone** to pick your iPhone's wallpaper (send it over from the phone first): it shows behind the lock-screen clock. HellDeck keeps its own copy in `%APPDATA%\HellDeck`.
 
 Recommended once it works: set `"phone_alias"` to your phone's name in LocalSend and `"only_from_phone": true`, so nobody else on the network can send you files.
 
@@ -147,14 +151,14 @@ Click the folder button to pick your wallpaper folder. Click a thumbnail to appl
 
 ## Taskbar style
 
-To give the real Windows taskbar the HellDeck look (a floating, centred, rounded dock in HellDeck's colours, with accent-coloured running indicators):
+To give the real Windows taskbar the HellDeck look (one floating, centred, rounded pill holding your apps, search and the tray, in HellDeck's colours, with accent-coloured running indicators):
 
 1. Install [Windhawk](https://windhawk.net), then the mod **Windows 11 Taskbar Styler** inside it.
 2. Run **HellDeck taskbar style** from the Start menu folder (or `helldeck.exe --taskbar-style`). It copies a style built from *your* `theme.accent` / `theme.panel` colours.
 3. In the mod's **Settings** tab choose **Textual mode**, replace everything with the clipboard and click **Save settings**.
-4. Optional, for the floating gap under the dock: install the mod **Taskbar height and icon size** and set the height to 52.
+4. Optional: install the mod **Taskbar height and icon size** and set the height to 52 for more room around the pill.
 
-The style uses the mod's built-in **DockLike** theme as its base and layers HellDeck's colours, borders and corners on top. A copy with the default colours is in [`docs/taskbar-style.yaml`](docs/taskbar-style.yaml). To undo it, disable the mod.
+The style is self-contained (it doesn't use one of the mod's built-in themes). A copy with the default colours is in [`docs/taskbar-style.yaml`](docs/taskbar-style.yaml). To undo it, disable the mod.
 
 HellDeck doesn't modify Explorer itself: restyling the taskbar means running code inside explorer.exe, and Windhawk is the safe, well-tested way to do that.
 

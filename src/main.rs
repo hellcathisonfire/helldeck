@@ -60,6 +60,15 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    // Renamed to HellDeck-Setup.exe (the release's setup download): double-click installs.
+    let is_setup = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
+        .map(|s| s.contains("setup"))
+        .unwrap_or(false);
+    if is_setup && args.is_empty() {
+        return install::install_with(true);
+    }
     match args.first().map(|s| s.as_str()) {
         Some("--install") => return install::install(),
         Some("--uninstall") => return install::uninstall(),

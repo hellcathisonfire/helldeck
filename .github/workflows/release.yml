@@ -39,6 +39,10 @@ jobs:
           $hash = (Get-FileHash dist/$name.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $name.zip" | Out-File -Encoding ascii -NoNewline dist/$name.zip.sha256
           Copy-Item scripts/install.ps1 dist/install.ps1
+          # The same exe, named so a double-click runs the setup.
+          Copy-Item target/release/helldeck.exe dist/HellDeck-Setup.exe
+          $shash = (Get-FileHash dist/HellDeck-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$shash  HellDeck-Setup.exe" | Out-File -Encoding ascii -NoNewline dist/HellDeck-Setup.exe.sha256
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,5 +50,5 @@ jobs:
         run: |
           $tag = "${{ steps.ver.outputs.tag }}"
           $name = "helldeck-$tag-x86_64"
-          gh release create $tag "dist/$name.zip" "dist/$name.zip.sha256" "dist/install.ps1" `
+          gh release create $tag "dist/HellDeck-Setup.exe" "dist/HellDeck-Setup.exe.sha256" "dist/$name.zip" "dist/$name.zip.sha256" "dist/install.ps1" `
             --target "${{ github.sha }}" --title "HellDeck $tag" --generate-notes

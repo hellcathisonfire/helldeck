@@ -329,7 +329,6 @@ pub mod ic {
     pub const HEADSET: char = '\u{E95B}';
     pub const KEYBOARD: char = '\u{E92E}';
     pub const MOUSE: char = '\u{E962}';
-    pub const PHONE: char = '\u{E8EA}';
     pub const SEARCH: char = '\u{E721}';
     pub const SETTINGS: char = '\u{E713}';
     pub const ADD: char = '\u{E710}';

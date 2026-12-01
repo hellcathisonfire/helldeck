@@ -72,21 +72,69 @@ fn set_run(value: Option<&str>) {
     }
 }
 
-/// Ask a running instance to quit and wait for it.
+fn running() -> bool {
+    unsafe { FindWindowW(HOST_CLASS, None).map(|h| !h.0.is_null()).unwrap_or(false) }
+}
+
+fn wait_gone(ms: u64) -> bool {
+    for _ in 0..(ms / 100) {
+        if !running() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    !running()
+}
+
+/// Close every running HellDeck, whatever started it:
+/// 1. ask it nicely, 2. force-close it, 3. if it runs as admin (a normal process can't touch it),
+/// force-close it once more with a single UAC prompt.
 pub fn stop_running() {
+    if !running() {
+        return;
+    }
     unsafe {
         if let Ok(h) = FindWindowW(HOST_CLASS, None) {
-            if !h.0.is_null() {
-                let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
-                for _ in 0..30 {
-                    std::thread::sleep(Duration::from_millis(100));
-                    if FindWindowW(HOST_CLASS, None).map(|h| h.0.is_null()).unwrap_or(true) {
-                        break;
-                    }
-                }
-            }
+            let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
+    if wait_gone(3000) {
+        return;
+    }
+    let me = std::process::id();
+    let filter = format!("PID ne {me}");
+    let _ = util::hidden_command(&util::system32("taskkill.exe")).args(["/F", "/IM", "helldeck.exe", "/FI", &filter]).status();
+    if wait_gone(2000) {
+        return;
+    }
+    elevated_cmd(&format!("/c taskkill /F /IM helldeck.exe /FI \"PID ne {me}\""));
+    wait_gone(15000);
+}
+
+/// Copy, retrying while Windows still holds the old file for a moment after the process exits.
+fn copy_retry(src: &Path, dest: &Path) -> std::io::Result<()> {
+    let mut last = None;
+    for _ in 0..20 {
+        match std::fs::copy(src, dest) {
+            Ok(_) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Err(last.unwrap())
+}
+
+fn firewall_rule_exists() -> bool {
+    util::hidden_command(&util::system32("netsh.exe"))
+        .args(["advfirewall", "firewall", "show", "rule", "name=HellDeck LocalSend"])
+        .output()
+        .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("53317"))
+        .unwrap_or(false)
+}
+
+fn ask(text: &str) -> bool {
+    let t = Wide::new(text);
+    unsafe { MessageBoxW(None, t.pcwstr(), w!("HellDeck Setup"), MB_YESNO | MB_ICONQUESTION) == IDYES }
 }
 
 fn elevated_cmd(args: &str) {
@@ -96,21 +144,48 @@ fn elevated_cmd(args: &str) {
     }
 }
 
-pub fn install() {
+/// Full setup: confirm, close and remove whatever HellDeck is installed, install this one.
+/// `interactive` = launched as HellDeck-Setup.exe by double-click (asks first).
+pub fn install_with(interactive: bool) {
     let Ok(src) = std::env::current_exe() else { return };
     let dir = util::install_dir();
+    let dest = dir.join("helldeck.exe");
+    let version = env!("CARGO_PKG_VERSION");
+    if interactive {
+        let what = if dest.exists() || running() {
+            format!("Install HellDeck {version}?\n\nThis closes and replaces the HellDeck already on this PC. Your settings, tasks and iPhone wallpaper are kept.")
+        } else {
+            format!("Install HellDeck {version}?\n\nIt starts with Windows and opens when you tap the Windows key. You can remove it any time from Settings › Apps or with helldeck.exe --uninstall.")
+        };
+        if !ask(&what) {
+            return;
+        }
+    }
     if let Err(e) = std::fs::create_dir_all(&dir) {
         message(&format!("Couldn't create {}: {e}", dir.display()), true);
         return;
     }
     stop_running();
-    let dest = dir.join("helldeck.exe");
+    if running() {
+        message("The old HellDeck is still running and couldn't be closed. Close it in Task Manager and run Setup again.", true);
+        return;
+    }
+    // Clear out the previous build (exe and any leftover from an update) and its old shortcuts.
     if !src.eq(&dest) {
-        if let Err(e) = std::fs::copy(&src, &dest) {
+        for f in ["helldeck.exe", "helldeck.exe.old"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+    }
+    for l in [sendto_link(), startmenu_link(), style_link()].into_iter().flatten() {
+        let _ = std::fs::remove_file(l);
+    }
+    if !src.eq(&dest) {
+        if let Err(e) = copy_retry(&src, &dest) {
             message(&format!("Couldn't copy HellDeck: {e}"), true);
             return;
         }
     }
+    register_uninstall(&dest);
     set_run(Some(&format!("\"{}\"", dest.display())));
     if let Some(l) = sendto_link() {
         let _ = make_link(&l, &dest, "--send", "Send to your iPhone with HellDeck");
@@ -122,29 +197,76 @@ pub fn install() {
         let _ = make_link(&l, &dest, "--taskbar-style", "Copy the HellDeck taskbar style for Windhawk");
     }
     let _ = crate::config::Config::load(); // writes the default config on first install
-    // LocalSend needs inbound 53317 on private networks. One UAC prompt; skipping it is fine.
-    elevated_cmd(
-        "/c netsh advfirewall firewall delete rule name=\"HellDeck LocalSend\" & \
-         netsh advfirewall firewall add rule name=\"HellDeck LocalSend\" dir=in action=allow protocol=TCP localport=53317 profile=private & \
-         netsh advfirewall firewall add rule name=\"HellDeck LocalSend\" dir=in action=allow protocol=UDP localport=53317 profile=private",
-    );
-    let _ = std::process::Command::new(&dest).spawn();
+    // LocalSend needs inbound 53317 on private networks. Asks (UAC) only if the rule is missing.
+    if !firewall_rule_exists() {
+        elevated_cmd(
+            "/c netsh advfirewall firewall add rule name=\"HellDeck LocalSend\" dir=in action=allow protocol=TCP localport=53317 profile=private & \
+             netsh advfirewall firewall add rule name=\"HellDeck LocalSend\" dir=in action=allow protocol=UDP localport=53317 profile=private",
+        );
+    }
+    // Start it through Explorer so it always runs as you, never as admin (even if Setup was elevated).
+    let _ = std::process::Command::new(util::env("WINDIR").map(|w| format!("{w}\\explorer.exe")).unwrap_or_else(|| "explorer.exe".into()))
+        .arg(&dest)
+        .spawn();
     message(
         &format!(
-            "HellDeck is installed and running.\n\nTap the Windows key to open it.\nSettings: {}\n\nTo remove it: helldeck.exe --uninstall",
+            "HellDeck {version} is installed and running.\n\nTap the Windows key to open it.\nSettings: {}\n\nTo remove it: Settings › Apps › HellDeck.",
             crate::config::config_path().display()
         ),
         false,
     );
 }
 
+pub fn install() {
+    install_with(false)
+}
+
+const UNINSTALL_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\HellDeck");
+
+fn reg_str(key: HKEY, name: &str, value: &str) {
+    let n = Wide::new(name);
+    let data: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let bytes = std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 2);
+        let _ = RegSetValueExW(key, n.pcwstr(), 0, REG_SZ, Some(bytes));
+    }
+}
+
+/// Lists HellDeck in Settings › Apps, with a working Uninstall button.
+fn register_uninstall(exe: &Path) {
+    unsafe {
+        let mut key = HKEY::default();
+        if RegCreateKeyExW(HKEY_CURRENT_USER, UNINSTALL_KEY, 0, None, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut key, None).is_err() {
+            return;
+        }
+        let e = exe.display().to_string();
+        reg_str(key, "DisplayName", "HellDeck");
+        reg_str(key, "DisplayVersion", env!("CARGO_PKG_VERSION"));
+        reg_str(key, "Publisher", "Hellcath");
+        reg_str(key, "DisplayIcon", &e);
+        reg_str(key, "InstallLocation", &exe.parent().map(|p| p.display().to_string()).unwrap_or_default());
+        reg_str(key, "UninstallString", &format!("\"{e}\" --uninstall"));
+        reg_str(key, "URLInfoAbout", "https://github.com/hellcathisonfire/helldeck");
+        let one: u32 = 1;
+        let b = std::slice::from_raw_parts(&one as *const u32 as *const u8, 4);
+        let _ = RegSetValueExW(key, w!("NoModify"), 0, REG_DWORD, Some(b));
+        let _ = RegSetValueExW(key, w!("NoRepair"), 0, REG_DWORD, Some(b));
+        let _ = RegCloseKey(key);
+    }
+}
+
 pub fn uninstall() {
     stop_running();
     set_run(None);
+    unsafe {
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, UNINSTALL_KEY);
+    }
     for l in [sendto_link(), startmenu_link(), style_link()].into_iter().flatten() {
         let _ = std::fs::remove_file(l);
     }
-    elevated_cmd("/c netsh advfirewall firewall delete rule name=\"HellDeck LocalSend\"");
+    if firewall_rule_exists() {
+        elevated_cmd("/c netsh advfirewall firewall delete rule name=\"HellDeck LocalSend\"");
+    }
     let dir = util::install_dir();
     // Delete the folder after this process exits.
     let _ = util::hidden_command(&util::system32("cmd.exe"))

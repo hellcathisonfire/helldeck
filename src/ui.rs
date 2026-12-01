@@ -66,6 +66,7 @@ pub enum Action {
     TabDownloads,
     TabToday,
     OpenClepsidra,
+    PhoneWallpaper,
 }
 
 #[derive(Clone, Debug)]
@@ -178,13 +179,51 @@ fn phone_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
     c.card(x, y, w, h, 12.0, CARD, BORDER);
     let phone = crate::localsend::target_phone(ctx.live, &ctx.cfg.iphone.phone_alias);
 
-    // chassis
-    c.rrect(26.0, y + 12.0, 46.0, 88.0, 11.0, Color::rgb(27, 34, 52));
-    c.rrect_stroke(26.0, y + 12.0, 46.0, 88.0, 11.0, 2.0, Color::rgb(74, 82, 99));
-    c.rrect(41.0, y + 17.0, 16.0, 5.0, 2.5, Color::rgb(11, 14, 20));
+    // iPhone 14, lock screen: wallpaper, notch, date + clock (19.5:9 like the real thing)
+    let (px, py, pw, ph) = (25.0, y + 10.0, 48.0, 100.0);
+    let a = Action::PhoneWallpaper;
+    c.rrect(px, py, pw, ph, 12.0, Color::rgb(10, 12, 18)); // bezel
+    let (sx, sy, sw, sh) = (px + 2.5, py + 2.5, pw - 5.0, ph - 5.0);
+    let wall = ctx.cfg.iphone.wallpaper_path().and_then(|p| ctx.live.images.get(&format!("phonewall:{p}")));
+    match wall {
+        Some(img) => {
+            c.image_cover(img, sx, sy, sw, sh, 9.5);
+            // soft shade at the top so the clock stays readable on bright wallpapers
+            for i in 0..10 {
+                let k = 1.0 - i as f32 / 10.0;
+                c.rrect(sx, sy + i as f32 * 3.0, sw, 3.0, 0.0, Color(0, 0, 0, (60.0 * k * k) as u8));
+            }
+        }
+        None => {
+            c.rrect(sx, sy, sw, sh, 9.5, Color::rgb(27, 34, 52));
+        }
+    }
+    c.rrect_stroke(px, py, pw, ph, 12.0, 1.5, Color::rgb(74, 82, 99));
+    // notch (iPhone 14 has a notch, not the Dynamic Island)
+    c.rrect(px + pw / 2.0 - 9.0, sy - 0.5, 18.0, 5.5, 2.5, Color::rgb(10, 12, 18));
     let t = &ctx.now;
-    c.text_center(49.0, y + 30.0, &format!("{:02}:{:02}", t.wHour, t.wMinute), 10.0, Face::Semibold, TEXT);
-    c.icon(49.0, y + 66.0, ic::PHONE, 16.0, if phone.is_some() { GREEN } else { DIM });
+    const WD: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let wd = util::weekday_mon0(t.wYear as i64, t.wMonth as i64, t.wDay as i64) as usize;
+    let date = format!("{} {}", WD[wd], t.wDay);
+    let clock = format!("{}:{:02}", t.wHour, t.wMinute);
+    let cxm = px + pw / 2.0;
+    for (dx, dy) in [(0.6, 0.8)] {
+        c.text_center(cxm + dx, py + 12.0 + dy, &date, 5.5, Face::Semibold, Color(0, 0, 0, 90));
+        c.text_center(cxm + dx, py + 18.0 + dy, &clock, 15.0, Face::Semibold, Color(0, 0, 0, 90));
+    }
+    c.text_center(cxm, py + 12.0, &date, 5.5, Face::Semibold, Color(255, 255, 255, 230));
+    c.text_center(cxm, py + 18.0, &clock, 15.0, Face::Semibold, Color::rgb(255, 255, 255));
+    // home indicator + link dot
+    c.rrect(cxm - 9.0, py + ph - 7.0, 18.0, 2.0, 1.0, Color(255, 255, 255, 200));
+    c.circle(px + pw - 7.0, py + 8.0, 2.2, if phone.is_some() { GREEN } else { Color(255, 255, 255, 70) });
+    if wall.is_none() {
+        c.text_center(cxm, py + 58.0, "click to", 6.5, Face::Regular, MUTED);
+        c.text_center(cxm, py + 67.0, "set wallpaper", 6.5, Face::Regular, MUTED);
+    }
+    if hovered(ctx, &a) {
+        c.rrect_stroke(px - 2.0, py - 2.0, pw + 4.0, ph + 4.0, 14.0, 1.5, ctx.accent.a(0.7));
+    }
+    o.hit(px, py, pw, ph, a);
 
     let cx = 84.0;
     let name = if ctx.cfg.iphone.display_name.trim().is_empty() { "iPhone".to_string() } else { ctx.cfg.iphone.display_name.clone() };
@@ -719,12 +758,13 @@ fn wallpaper_card(c: &mut Canvas, o: &mut Out, ctx: &Ctx, y: f32) -> f32 {
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "Choose folder".into());
-    let label = format!("{folder_name}  ▾");
-    let fw = c.measure(&label, 11.0, Face::Regular).min(170.0) + 20.0;
+    let label = folder_name;
+    let fw = c.measure(&label, 11.0, Face::Regular).min(160.0) + 34.0;
     let fx = x + w - 14.0 - fw;
     let a = Action::WallFolder;
     c.card(fx, y + 9.0, fw, 26.0, 7.0, if hovered(ctx, &a) { CARD_HI } else { Color(255, 255, 255, 15) }, Color(255, 255, 255, 26));
-    c.text_fit(fx + 10.0, y + 14.0, &label, 11.0, Face::Regular, Color::rgb(196, 203, 214), fw - 20.0);
+    c.text_fit(fx + 10.0, y + 14.0, &label, 11.0, Face::Regular, Color::rgb(196, 203, 214), fw - 34.0);
+    c.icon(fx + fw - 13.0, y + 22.0, '\u{E70D}', 8.0, MUTED);
     o.hit(fx, y + 9.0, fw, 26.0, a);
 
     let walls = &ctx.live.wallpapers;
