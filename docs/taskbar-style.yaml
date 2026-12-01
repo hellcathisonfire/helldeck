@@ -1,0 +1,48 @@
+# HellDeck taskbar style for the Windhawk mod "Windows 11 Taskbar Styler" (default colours).
+# `helldeck.exe --taskbar-style` generates this from your own HellDeck colours.
+theme: DockLike
+styleConstants:
+  - DockTopGap=1
+  - DockBottomGap=3
+  - DockBackground=<AcrylicBrush TintColor="#FF12161F" TintOpacity="0.78" TintLuminosityOpacity="0.9" FallbackColor="#F212161F" />
+controlStyles:
+  - target: Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid
+    styles:
+      - CornerRadius=14
+      - BorderThickness=1
+      - BorderBrush:=<SolidColorBrush Color="#1FFFFFFF" />
+  - target: StackPanel#SystemTrayFrameGrid, Grid#SystemTrayFrameGrid
+    styles:
+      - Margin=-4,-11,-4,-9
+      - CornerRadius=14
+      - BorderThickness=1
+      - BorderBrush:=<SolidColorBrush Color="#1FFFFFFF" />
+  - target: Taskbar.ExperienceToggleButton
+    styles:
+      - CornerRadius=10
+  - target: Taskbar.TaskListButton
+    styles:
+      - CornerRadius=10
+  - target: Grid#IconPanel@CommonStates > Border#BackgroundElement, Taskbar.TaskListLabeledButtonPanel@CommonStates > Border#BackgroundElement
+    styles:
+      - CornerRadius=10
+      - Background@InactivePointerOver=#14FFFFFF
+      - Background@ActiveNormal=#1AFFFFFF
+      - Background@ActivePointerOver=#26FFFFFF
+  - target: Taskbar.TaskListButtonPanel@CommonStates > Grid > Border#BackgroundElement, Taskbar.TaskListButtonPanel@CommonStates > Border#BackgroundElement
+    styles:
+      - CornerRadius=10
+      - Background@InactivePointerOver=#14FFFFFF
+  - target: Grid#IconPanel@RunningIndicatorStates > Rectangle#RunningIndicator, Taskbar.TaskListLabeledButtonPanel@RunningIndicatorStates > Rectangle#RunningIndicator
+    styles:
+      - Fill=#FF4F9CFF
+      - Fill@InactiveRunningIndicator=#80A3ACBB
+      - Width@ActiveRunningIndicator=16
+      - RadiusX=1.5
+      - RadiusY=1.5
+  - target: Border#SearchPillBackgroundElement
+    styles:
+      - Background=#14FFFFFF
+      - BorderBrush=#1FFFFFFF
+      - BorderThickness=1
+      - CornerRadius=12

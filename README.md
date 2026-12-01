@@ -145,6 +145,19 @@ Click the folder button to pick your wallpaper folder. Click a thumbnail to appl
 
 `theme.accent`, `theme.panel` (panel color), `theme.panel_alpha` (lower = more blur shows through), `theme.acrylic`, `theme.scale` (on top of Windows display scaling), `theme.animation` / `theme.animation_ms`, `language` (`en` or `pt`), `clock_24h`.
 
+## Taskbar style
+
+To give the real Windows taskbar the HellDeck look (a floating, centred, rounded dock in HellDeck's colours, with accent-coloured running indicators):
+
+1. Install [Windhawk](https://windhawk.net), then the mod **Windows 11 Taskbar Styler** inside it.
+2. Run **HellDeck taskbar style** from the Start menu folder (or `helldeck.exe --taskbar-style`). It copies a style built from *your* `theme.accent` / `theme.panel` colours.
+3. In the mod's **Settings** tab choose **Textual mode**, replace everything with the clipboard and click **Save settings**.
+4. Optional, for the floating gap under the dock: install the mod **Taskbar height and icon size** and set the height to 52.
+
+The style uses the mod's built-in **DockLike** theme as its base and layers HellDeck's colours, borders and corners on top. A copy with the default colours is in [`docs/taskbar-style.yaml`](docs/taskbar-style.yaml). To undo it, disable the mod.
+
+HellDeck doesn't modify Explorer itself: restyling the taskbar means running code inside explorer.exe, and Windhawk is the safe, well-tested way to do that.
+
 ## Updates
 
 HellDeck checks GitHub Releases about once a day (one small request, nothing else is sent). When there's a new version, an **Update available** chip appears. Click it and HellDeck downloads the zip, **verifies its SHA-256**, swaps the exe and restarts itself. Set `"auto_install": true` to skip the click, or `"check": false` to turn checks off.

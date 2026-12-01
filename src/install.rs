@@ -31,6 +31,10 @@ fn startmenu_link() -> Option<PathBuf> {
     util::env("APPDATA").map(|a| PathBuf::from(a).join("Microsoft\\Windows\\Start Menu\\Programs\\HellDeck.lnk"))
 }
 
+fn style_link() -> Option<PathBuf> {
+    util::env("APPDATA").map(|a| PathBuf::from(a).join("Microsoft\\Windows\\Start Menu\\Programs\\HellDeck taskbar style.lnk"))
+}
+
 fn make_link(link: &Path, target: &Path, args: &str, desc: &str) -> windows::core::Result<()> {
     unsafe {
         let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
@@ -114,6 +118,9 @@ pub fn install() {
     if let Some(l) = startmenu_link() {
         let _ = make_link(&l, &dest, "", "HellDeck");
     }
+    if let Some(l) = style_link() {
+        let _ = make_link(&l, &dest, "--taskbar-style", "Copy the HellDeck taskbar style for Windhawk");
+    }
     let _ = crate::config::Config::load(); // writes the default config on first install
     // LocalSend needs inbound 53317 on private networks. One UAC prompt; skipping it is fine.
     elevated_cmd(
@@ -134,7 +141,7 @@ pub fn install() {
 pub fn uninstall() {
     stop_running();
     set_run(None);
-    for l in [sendto_link(), startmenu_link()].into_iter().flatten() {
+    for l in [sendto_link(), startmenu_link(), style_link()].into_iter().flatten() {
         let _ = std::fs::remove_file(l);
     }
     elevated_cmd("/c netsh advfirewall firewall delete rule name=\"HellDeck LocalSend\"");

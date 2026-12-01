@@ -16,6 +16,7 @@ mod media;
 mod panel;
 mod shellimg;
 mod sysinfo;
+mod taskbar;
 mod trigger;
 mod ui;
 mod update;
@@ -63,6 +64,7 @@ fn main() {
         Some("--install") => return install::install(),
         Some("--uninstall") => return install::uninstall(),
         Some("--send") => return forward_send(&args[1..]),
+        Some("--taskbar-style") => return taskbar::run(),
         Some("--settings") => {
             apps::shell_open(&config::config_path().to_string_lossy(), None);
             return;

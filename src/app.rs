@@ -538,9 +538,8 @@ impl App {
             l.images.clear();
             l.images.shrink_to_fit();
         }
-        if trigger::start_button().is_none() {
-            trigger::locate_start_button_async();
-        }
+        // The Start button can move (taskbar styles, new pinned apps): re-find it while idle.
+        trigger::locate_start_button_async();
         trim_memory();
     }
 

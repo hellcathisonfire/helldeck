@@ -73,14 +73,19 @@ pub fn locate_start_button() -> bool {
 
 /// Refresh the Start button position on a short-lived thread (with retries while Explorer starts).
 pub fn locate_start_button_async() {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return; // one search at a time
+    }
     std::thread::spawn(|| unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         for _ in 0..20 {
             if locate_start_button() {
-                return;
+                break;
             }
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
+        BUSY.store(false, Ordering::SeqCst);
     });
 }
 
